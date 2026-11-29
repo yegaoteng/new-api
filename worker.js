@@ -8,7 +8,7 @@ import HTML from './index.html';
 /* ---------------- 构建标记 ----------------
    每次交付会改这一行。访问 /api/health 或 /api/diag 看 build 字段，
    就能立刻确认浏览器打到的是不是这一版，排除「改了没部署生效」。   */
-const BUILD_TAG = 'bzm-20261122-v10-icon-fix';
+const BUILD_TAG = 'bzm-20261129-v13-captcha-gate';
 let lastError = null;   // 同一 isolate 内记录最近一次 500，供 /api/diag 读取
 
 function redact(s) {
@@ -91,7 +91,12 @@ function asArray(v, max = 30, itemMax = 80) {
 }
 function parseJSON(s, fallback) { try { const v = JSON.parse(s); return Array.isArray(v) ? v : fallback; } catch { return fallback; } }
 function excerpt(body, n = 140) {
-  return cleanText(body, 4000).replace(/[#*`>\[\]()!]/g, '').replace(/\s+/g, ' ').slice(0, n);
+  // Markdown 正文可能含 <video>/<details> 等内联 HTML，摘要只保留纯文字
+  return cleanText(body, 4000)
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/[#*`>\[\]()!]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim().slice(0, n);
 }
 
 /* ---------------- D1 表结构自愈 ----------------

@@ -97,14 +97,15 @@ textarea.input{resize:vertical;min-height:170px;line-height:1.7}
 /* 卡片列表 */
 .card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);
   box-shadow:var(--shadow);overflow:hidden;margin-bottom:12px}
-.post-card{padding:15px 16px;cursor:pointer;transition:.15s}
+.post-card{padding:12px 14px;cursor:pointer;transition:.15s;display:flex;align-items:center;gap:12px}
 .post-card:hover{background:var(--hover)}
-.post-card .t{font-size:16px;font-weight:700;margin:0 0 6px;line-height:1.45;word-break:break-word}
-.post-card .ex{color:var(--muted);font-size:13px;line-height:1.65;
-  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
-.post-card .meta{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:11px;font-size:12px;color:var(--muted)}
-.post-card .meta .au{display:flex;align-items:center;gap:6px;color:var(--text);font-weight:600}
-.post-thumb{width:100%;max-height:250px;object-fit:cover;display:block;background:var(--hover)}
+.post-card .pc-main{flex:1;min-width:0}
+.post-card .t{font-size:15px;font-weight:700;line-height:1.4;word-break:break-word;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.post-card .meta{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:5px;font-size:12px;color:var(--muted)}
+.post-card .meta .au{color:var(--text);font-weight:600}
+.post-card .pc-stat{display:flex;gap:10px;flex:0 0 auto;font-size:12px;color:var(--muted);white-space:nowrap}
+.post-card .badge{font-size:10px;padding:1px 6px}
 .badge{display:inline-block;padding:2px 8px;border-radius:6px;font-size:11px;font-weight:600;
   background:var(--primary-soft);color:var(--primary)}
 .badge.gray{background:var(--hover);color:var(--muted)}
@@ -126,8 +127,29 @@ textarea.input{resize:vertical;min-height:170px;line-height:1.7}
 .article pre{background:var(--hover);border:1px solid var(--border);border-radius:10px;
   padding:14px;overflow:auto;margin:0 0 14px}
 .article pre code{background:none;padding:0;font-size:13px;line-height:1.6}
-.article img{border-radius:10px;max-height:520px;object-fit:contain;background:var(--hover)}
+.article img,.article video,.article audio{border-radius:10px;max-width:100%;height:auto;
+  object-fit:contain;background:var(--hover);display:block;margin:10px 0}
+.article img{max-height:520px}
+.article video{max-height:560px;width:100%;background:#000}
+.article audio{width:100%}
+.article a{color:var(--primary);text-decoration:underline;text-underline-offset:3px}
+.article a:hover{opacity:.82}
 .article hr{border:0;border-top:1px solid var(--border);margin:18px 0}
+.article mark{background:var(--primary-soft);color:inherit;padding:1px 4px;border-radius:4px}
+.article del{opacity:.65}
+.article table{border-collapse:collapse;width:100%;margin:12px 0;font-size:14px;
+  display:block;overflow-x:auto}
+.article th,.article td{border:1px solid var(--border);padding:8px 11px;text-align:left}
+.article th{background:var(--hover);font-weight:700}
+.article details{border:1px solid var(--border);border-radius:10px;padding:10px 14px;margin:12px 0;
+  background:var(--hover)}
+.article summary{cursor:pointer;font-weight:600}
+.article .md-task{display:inline-block;width:1.2em;color:var(--muted)}
+.article .md-task.done{color:var(--primary)}
+.article figure{margin:12px 0}
+.article figcaption{font-size:12.5px;color:var(--muted);text-align:center}
+.article h4,.article h5,.article h6{margin:18px 0 8px;line-height:1.4}
+.article h4{font-size:15px}.article h5{font-size:14px}.article h6{font-size:13px}
 .gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;margin:14px 0}
 .gallery img{width:100%;height:140px;object-fit:cover;border-radius:10px;border:1px solid var(--border);cursor:zoom-in}
 .gallery.big{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}
@@ -406,14 +428,254 @@ textarea.input{resize:vertical;min-height:170px;line-height:1.7}
 .lightbox{animation:maskIn var(--dur) var(--ease) both}
 .lightbox img{animation:modalIn var(--dur) var(--ease) both}
 
+/* ============================================================
+   默认氛围背景：中央 1:1 圆形图 + 3D 圆弧环绕 + 随机漂移光晕
+   整层 fixed、pointer-events:none，只在卡片间隙与页面空白透出。
+   ============================================================ */
+.wrap{position:relative;z-index:1}
+.bg-stage{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;
+  perspective:900px;transform-style:preserve-3d}
+.bg-stage::after{content:'';position:absolute;inset:0;
+  background:radial-gradient(ellipse at 50% 50%,transparent 30%,var(--bg) 100%);
+  opacity:.55}
+
+/* 中央圆形主图：严格 1:1 */
+.bg-center{position:absolute;left:50%;top:50%;width:min(34vw,230px);height:min(34vw,230px);
+  margin-left:calc(min(34vw,230px) / -2);margin-top:calc(min(34vw,230px) / -2);
+  transform-style:preserve-3d;animation:centerFloat 18s ease-in-out infinite}
+.bg-core{position:absolute;inset:0;border-radius:50%;overflow:hidden;
+  background:linear-gradient(140deg,#8b96ff,#c58bff 45%,#5b6cf0);
+  box-shadow:0 0 60px -8px rgba(139,150,255,.55),inset 0 0 30px rgba(255,255,255,.25);
+  border:2px solid rgba(255,255,255,.35)}
+.bg-core img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
+  border-radius:50%;display:block}
+.bg-core::after{content:'';position:absolute;inset:0;border-radius:50%;
+  background:linear-gradient(160deg,rgba(255,255,255,.28),transparent 45%);pointer-events:none}
+@keyframes centerFloat{
+  0%,100%{transform:translateY(0) rotateX(2deg) scale(1)}
+  50%{transform:translateY(-14px) rotateX(-2deg) scale(1.035)}
+}
+
+/* 3D 圆弧环绕 */
+.bg-orbit{position:absolute;left:50%;top:50%;width:min(52vw,360px);height:min(52vw,360px);
+  margin-left:calc(min(52vw,360px) / -2);margin-top:calc(min(52vw,360px) / -2);
+  transform-style:preserve-3d;animation:orbitSpin 26s linear infinite}
+.bg-ring{position:absolute;inset:0;border-radius:50%;border:2px solid transparent;
+  box-shadow:0 0 18px -6px currentColor}
+.bg-ring.r1{border-top-color:rgba(139,150,255,.85);border-right-color:rgba(139,150,255,.28);
+  color:#8b96ff;transform:rotateX(68deg) rotateZ(12deg);animation:ringWobble1 14s ease-in-out infinite}
+.bg-ring.r2{border-bottom-color:rgba(197,139,255,.8);border-left-color:rgba(197,139,255,.25);
+  color:#c58bff;transform:rotateX(-62deg) rotateY(28deg);animation:ringWobble2 19s ease-in-out infinite}
+.bg-ring.r3{border-left-color:rgba(91,207,230,.7);border-top-color:rgba(91,207,230,.2);
+  color:#5bcfe6;transform:rotateY(72deg) rotateZ(-18deg);animation:ringWobble3 22s ease-in-out infinite}
+.bg-orbit::before,.bg-orbit::after{content:'';position:absolute;border-radius:50%;
+  background:currentColor;box-shadow:0 0 14px 3px currentColor}
+.bg-orbit::before{width:8px;height:8px;left:8%;top:22%;color:#a3abff;
+  transform:translateZ(28px)}
+.bg-orbit::after{width:6px;height:6px;right:10%;bottom:18%;color:#e0a3ff;
+  transform:translateZ(-22px)}
+@keyframes orbitSpin{from{transform:rotateY(0) rotateZ(0)}to{transform:rotateY(360deg) rotateZ(360deg)}}
+@keyframes ringWobble1{0%,100%{transform:rotateX(68deg) rotateZ(12deg)}
+  50%{transform:rotateX(76deg) rotateZ(-24deg)}}
+@keyframes ringWobble2{0%,100%{transform:rotateX(-62deg) rotateY(28deg)}
+  50%{transform:rotateX(-48deg) rotateY(-16deg)}}
+@keyframes ringWobble3{0%,100%{transform:rotateY(72deg) rotateZ(-18deg)}
+  50%{transform:rotateY(58deg) rotateZ(28deg)}}
+
+/* 随机漂移 / 放大缩小的模糊光晕 */
+.bg-glow{position:absolute;border-radius:50%;filter:blur(70px);opacity:.34;
+  background:radial-gradient(circle at 40% 40%,var(--gc1),var(--gc2) 60%,transparent 72%);
+  will-change:transform,opacity}
+html[data-theme="dark"] .bg-glow{opacity:.46}
+.g1{width:320px;height:320px;left:8%;top:12%;--gc1:#8b96ff;--gc2:#5b6cf0;
+  animation:drift1 21s ease-in-out infinite}
+.g2{width:270px;height:270px;right:6%;top:8%;--gc1:#c58bff;--gc2:#8b5cf6;
+  animation:drift2 27s ease-in-out infinite -6s}
+.g3{width:360px;height:360px;left:14%;bottom:6%;--gc1:#5bcfe6;--gc2:#3b82f6;
+  animation:drift3 33s ease-in-out infinite -12s}
+.g4{width:240px;height:240px;right:12%;bottom:14%;--gc1:#ffb37a;--gc2:#ff7a9c;
+  animation:drift1 25s ease-in-out infinite -9s}
+.g5{width:200px;height:200px;left:46%;top:6%;--gc1:#a3ffd0;--gc2:#12a06a;
+  animation:drift2 29s ease-in-out infinite -17s}
+@keyframes drift1{
+  0%{transform:translate(0,0) scale(.8);opacity:.2}
+  25%{transform:translate(70px,40px) scale(1.35);opacity:.45}
+  55%{transform:translate(-30px,95px) scale(.95);opacity:.3}
+  80%{transform:translate(45px,-25px) scale(1.2);opacity:.42}
+  100%{transform:translate(0,0) scale(.8);opacity:.2}
+}
+@keyframes drift2{
+  0%{transform:translate(0,0) scale(1.2);opacity:.4}
+  30%{transform:translate(-80px,55px) scale(.7);opacity:.18}
+  60%{transform:translate(35px,-70px) scale(1.4);opacity:.48}
+  85%{transform:translate(60px,30px) scale(1);opacity:.32}
+  100%{transform:translate(0,0) scale(1.2);opacity:.4}
+}
+@keyframes drift3{
+  0%{transform:translate(0,0) scale(.9);opacity:.28}
+  35%{transform:translate(90px,-60px) scale(1.3);opacity:.46}
+  65%{transform:translate(-60px,20px) scale(.65);opacity:.16}
+  90%{transform:translate(20px,70px) scale(1.15);opacity:.38}
+  100%{transform:translate(0,0) scale(.9);opacity:.28}
+}
+@media(max-width:640px){
+  .bg-center{width:150px;height:150px;margin-left:-75px;margin-top:-75px}
+  .bg-orbit{width:250px;height:250px;margin-left:-125px;margin-top:-125px}
+  .bg-glow{filter:blur(52px)}
+}
+
+/* 分享按钮 */
+.share-btn{transition:background-color var(--dur) var(--ease),transform var(--dur) var(--ease)}
+.share-btn.copied{background:var(--primary-soft);border-color:var(--primary);color:var(--primary)}
+
 /* 尊重系统「减少动态效果」 */
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;
     transition-duration:.01ms!important}
 }
+
+
+
+/* ===== INLINE CAPTCHA CSS (auto-injected) ===== */
+/* ========== 触发按钮 ========== */
+.captcha-verify-btn {
+  height: 48px; padding: 0 36px;
+  border: 0; 
+  border-radius: 0; /* 矩形四角90度 */
+  background: #1a1a1a; color: #fff;
+  font-size: 15px; font-weight: 500;
+  letter-spacing: 1px;
+  cursor: pointer;
+  box-shadow: 0 6px 20px rgba(0,0,0,.15);
+  transition: background .2s, transform .1s;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+}
+.captcha-verify-btn:active { transform: scale(.97); }
+.captcha-verify-btn.verified { background: #22a06b; cursor: pointer; }
+
+/* ========== 弹窗遮罩 ========== */
+.captcha-modal-mask {
+  position: fixed; inset: 0;
+  background: rgba(0,0,0,.55);
+  display: none;
+  align-items: center; justify-content: center;
+  z-index: 9999;
+  padding: 16px;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+.captcha-modal-mask.show { display: flex; animation: captcha-mask-in .28s ease-out; }
+
+@keyframes captcha-mask-in {
+  from { background: rgba(0,0,0,0); }
+  to   { background: rgba(0,0,0,.55); }
+}
+
+.captcha-modal {
+  position: relative;
+  background: #fff; 
+  border-radius: 16px;
+  padding: 24px 20px 20px;
+  width: 360px; max-width: 100%;
+  box-shadow: 0 20px 60px rgba(0,0,0,.25);
+  box-sizing: border-box;
+}
+
+/* 弹窗从按钮位置向四周展开：由 JS 注入 --from-x/--from-y（按钮中心相对弹窗左上角的偏移） */
+.captcha-modal {
+  transform-origin: 0 0;
+  will-change: transform, opacity;
+}
+@keyframes captcha-expand {
+  0% {
+    transform: translate(var(--from-x, 0px), var(--from-y, 0px)) scale(0);
+    opacity: 0;
+    border-radius: 50%;
+  }
+  55% {
+    opacity: 1;
+    border-radius: 18px;
+  }
+  100% {
+    transform: translate(0, 0) scale(1);
+    opacity: 1;
+    border-radius: 16px;
+  }
+}
+
+.captcha-close {
+  position: absolute; top: 10px; right: 10px;
+  width: 30px; height: 30px;
+  border: 0; border-radius: 50%;
+  background: #f0f1f3; color: #666;
+  font-size: 18px; line-height: 1;
+  cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  transition: background .15s;
+  padding: 0;
+}
+.captcha-close:hover { background: #e4e5e7; }
+
+.captcha-modal h3 { margin: 0 0 18px; font-size: 16px; font-weight: 600; color: #1a1a1a; }
+
+/* ========== 滑动区域 ========== */
+.captcha-slide-wrap { position: relative; }
+.captcha-slide-stage {
+  position: relative; border-radius: 10px; overflow: hidden;
+  touch-action: none; user-select: none;
+  width: 100%; aspect-ratio: 2 / 1; max-height: 160px;
+  background: #eef0f2;
+}
+.captcha-slide-stage canvas { display: block; width: 100%; height: 100%; border-radius: 10px; }
+#captcha-bgCanvas { width: 100%; height: 100%; }
+#captcha-pieceCanvas {
+  position: absolute !important; left: 0; top: 0;
+  width: 44px !important; height: 44px !important;
+  pointer-events: none; will-change: transform;
+  filter: drop-shadow(0 2px 4px rgba(0,0,0,.4));
+  border-radius: 0;
+}
+
+.captcha-slide-track {
+  position: relative; margin-top: 14px; height: 44px;
+  background: #f0f1f3; border-radius: 22px;
+  display: flex; align-items: center; padding: 0 4px;
+  touch-action: none; user-select: none;
+}
+.captcha-slide-fill {
+  position: absolute; left: 0; top: 0; bottom: 0;
+  width: 0; background: rgba(26,26,26,.08); border-radius: 22px;
+  pointer-events: none;
+}
+.captcha-slide-thumb {
+  position: relative; z-index: 1;
+  width: 36px; height: 36px; border-radius: 50%;
+  background: #1a1a1a; color: #fff;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 18px; cursor: grab; touch-action: none;
+}
+.captcha-slide-thumb:active { cursor: grabbing; }
+.captcha-slide-thumb.done { background: #22a06b; }
+.captcha-slide-hint {
+  position: absolute; left: 50%; transform: translateX(-50%);
+  font-size: 13px; color: #999; pointer-events: none;
+  white-space: nowrap;
+}
+.captcha-slide-result { margin-top: 10px; font-size: 13px; min-height: 18px; text-align: center;}
+.captcha-slide-result.ok { color: #22a06b; }
+.captcha-slide-result.fail { color: #d93025; }
+/* ===== END INLINE CAPTCHA CSS ===== */
 </style>
 </head>
 <body>
+
+<!-- 默认氛围背景（纯装饰，不拦截点击；图片挂了会自动回退成渐变圆） -->
+<div class="bg-stage" aria-hidden="true">
+  <div class="bg-glow g1"></div><div class="bg-glow g2"></div>
+  <div class="bg-glow g3"></div><div class="bg-glow g4"></div>
+  <div class="bg-glow g5"></div>
+  <div class="bg-orbit"><span class="bg-ring r1"></span><span class="bg-ring r2"></span><span class="bg-ring r3"></span></div>
+  <div class="bg-center"><div class="bg-core"><img src="https://b.yenb.cc.cd/xfan.jpg" alt="" onerror="this.remove()"></div></div>
+</div>
 
 <div class="topbar">
   <button class="hamb" id="hamb" aria-label="打开菜单">
@@ -440,6 +702,472 @@ textarea.input{resize:vertical;min-height:170px;line-height:1.7}
 <div class="toast-wrap" id="toastWrap"></div>
 <div class="top-progress" id="topProgress"></div>
 <input type="file" id="filePicker" accept="image/png,image/jpeg,image/gif,image/webp,image/avif,image/svg+xml" multiple hidden>
+
+/* ===== INLINE CAPTCHA JS (auto-injected) ===== */
+<script>
+(function (global) {
+  'use strict';
+
+  const rand = (min, max) => Math.random() * (max - min) + min;
+  const randInt = (min, max) => Math.floor(rand(min, max + 1));
+
+  /* ============================================================
+   * 几何形状生成器
+   * ============================================================ */
+  const SHAPES = ['circle', 'triangle', 'star', 'hexagon', 'diamond'];
+  function makeShapePath(ctx, type, x, y, size) {
+    const cx = x + size / 2, cy = y + size / 2, r = size / 2;
+    ctx.beginPath();
+    switch (type) {
+      case 'circle': ctx.arc(cx, cy, r, 0, Math.PI * 2); break;
+      case 'triangle': {
+        const h = size * Math.sqrt(3) / 2, topY = y + (size - h) / 2;
+        ctx.moveTo(cx, topY); ctx.lineTo(x + size, topY + h); ctx.lineTo(x, topY + h); ctx.closePath(); break;
+      }
+      case 'star': {
+        const spikes = 5, outerR = r, innerR = r * 0.42;
+        for (let i = 0; i < spikes * 2; i++) {
+          const radius = i % 2 === 0 ? outerR : innerR;
+          const angle = (Math.PI / spikes) * i - Math.PI / 2;
+          const px = cx + Math.cos(angle) * radius, py = cy + Math.sin(angle) * radius;
+          if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.closePath(); break;
+      }
+      case 'hexagon': {
+        for (let i = 0; i < 6; i++) {
+          const angle = (Math.PI / 3) * i - Math.PI / 2;
+          const px = cx + Math.cos(angle) * r, py = cy + Math.sin(angle) * r;
+          if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.closePath(); break;
+      }
+      case 'diamond': {
+        const inset = 2;
+        ctx.moveTo(cx, y + inset); ctx.lineTo(x + size - inset, cy);
+        ctx.lineTo(cx, y + size - inset); ctx.lineTo(x + inset, cy); ctx.closePath(); break;
+      }
+    }
+  }
+
+  /* ============================================================
+   * 滑动模块类
+   * ============================================================ */
+  class SlideModule {
+    constructor(root) {
+      this.root = root;
+      this.bgCanvas = root.querySelector('#captcha-bgCanvas');
+      this.pieceCanvas = root.querySelector('#captcha-pieceCanvas');
+      this.stage = root.querySelector('#captcha-slideStage');
+      this.track = root.querySelector('#captcha-slideTrack');
+      this.thumb = root.querySelector('#captcha-slideThumb');
+      this.fill = root.querySelector('#captcha-slideFill');
+      this.hint = root.querySelector('#captcha-slideHint');
+      this.resultEl = root.querySelector('#captcha-slideResult');
+      this.PIECE_SIZE = 44;
+      this.TOLERANCE = 10;
+
+      // 拖动弹射参数：滑动中随机向前弹出一小段并回弹
+      // 滑块与图形可不同步：弹射随机只作用于其中之一，或两者不同幅度
+      this.KICK_MIN = 18;        // 最小弹出距离(px)
+      this.KICK_MAX = 46;        // 最大弹出距离(px)
+      this.KICK_CHANCE = 0.02;   // 每次 pointermove 触发概率
+      this.KICK_COOLDOWN = 850;  // 两次弹射最小间隔(ms)
+      this.KICK_BOTH_CHANCE = 0.25; // 两者同时弹但幅度不同的概率
+
+      // 回弹（弹簧阻尼）参数：决定"冲出去再弹回来"的手感
+      this.SPRING_DAMPING = 2.6;      // 阻尼越小，回弹越明显、越久
+      this.SPRING_CYCLES = 1.0;       // 振荡周期数(1=回弹一次, 1.5=回弹两次)
+      this.SPRING_BOOST = 1.55;       // 前冲峰值放大系数
+      this.SPRING_DURATION_MIN = 420; // 弹簧动画最短时长(ms)
+      this.SPRING_DURATION_MAX = 620; // 弹簧动画最长时长(ms)
+
+      this.state = null;
+      this._kickRaf = null;
+
+      this.bindEvents();
+    }
+
+    bindEvents() {
+      this.thumb.addEventListener('pointerdown', this.onStart.bind(this));
+      global.addEventListener('pointermove', this.onMove.bind(this));
+      global.addEventListener('pointerup', this.onEnd.bind(this));
+      global.addEventListener('pointercancel', this.onEnd.bind(this));
+    }
+
+    getMaxDx() {
+      const thumbW = this.thumb.offsetWidth || 36;
+      const trackW = this.track.offsetWidth;
+      return Math.max(0, trackW - thumbW - 8);
+    }
+
+    drawScene() {
+      const W = this.stage.clientWidth;
+      const H = this.stage.clientHeight;
+      if (!W || !H) return;
+
+      const dpr = window.devicePixelRatio || 1;
+      this.bgCanvas.width = W * dpr;
+      this.bgCanvas.height = H * dpr;
+
+      const ctx = this.bgCanvas.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+
+      const hue = randInt(180, 260);
+      const grad = ctx.createLinearGradient(0, 0, W, H);
+      grad.addColorStop(0, `hsl(${hue}, 55%, 62%)`);
+      grad.addColorStop(1, `hsl(${hue + 40}, 50%, 38%)`);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, W, H);
+
+      for (let i = 0; i < 4; i++) {
+        const s = randInt(20, 40);
+        const x = randInt(0, W - s), y = randInt(0, H - s);
+        makeShapePath(ctx, SHAPES[randInt(0, SHAPES.length - 1)], x, y, s);
+        ctx.fillStyle = `hsla(${randInt(0, 360)}, 70%, 62%, 0.15)`;
+        ctx.fill();
+      }
+
+      const maxDx = this.getMaxDx();
+      const maxGapX = Math.max(60, maxDx - 10); 
+      const gapX = randInt(50, maxGapX);
+      const gapY = randInt(15, H - this.PIECE_SIZE - 15);
+      const shapeType = SHAPES[randInt(0, SHAPES.length - 1)];
+
+      this.state.gapX = gapX;
+      this.state.gapY = gapY;
+
+      this.pieceCanvas.width = this.PIECE_SIZE * dpr;
+      this.pieceCanvas.height = this.PIECE_SIZE * dpr;
+      const pCtx = this.pieceCanvas.getContext('2d');
+      pCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      pCtx.clearRect(0, 0, this.PIECE_SIZE, this.PIECE_SIZE);
+
+      pCtx.save();
+      makeShapePath(pCtx, shapeType, 0, 0, this.PIECE_SIZE);
+      pCtx.clip();
+      pCtx.drawImage(
+        this.bgCanvas, 
+        gapX * dpr, gapY * dpr, this.PIECE_SIZE * dpr, this.PIECE_SIZE * dpr, 
+        0, 0, this.PIECE_SIZE, this.PIECE_SIZE
+      );
+      pCtx.restore();
+      
+      makeShapePath(pCtx, shapeType, 0, 0, this.PIECE_SIZE);
+      pCtx.strokeStyle = 'rgba(255,255,255,.9)';
+      pCtx.lineWidth = 1.5;
+      pCtx.stroke();
+
+      ctx.save();
+      makeShapePath(ctx, shapeType, gapX, gapY, this.PIECE_SIZE);
+      ctx.fillStyle = 'rgba(0,0,0,.4)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,.6)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.restore();
+
+      this.pieceCanvas.style.transform = `translate(0px, ${gapY}px)`;
+    }
+
+    reset() {
+      this.state = {
+        dragging: false, locked: false,
+        startX: 0, baseDx: 0, currentDx: 0,
+        gapX: 0, gapY: 0,
+        kickThumb: 0, kickPiece: 0, lastKickAt: 0
+      };
+      if (this._kickRaf) {
+        cancelAnimationFrame(this._kickRaf);
+        this._kickRaf = null;
+      }
+      
+      this.resultEl.textContent = '';
+      this.resultEl.className = 'captcha-slide-result';
+      this.thumb.classList.remove('done');
+      this.thumb.textContent = '→';
+      this.thumb.style.transition = '';
+      this.thumb.style.transform = 'translateX(0)';
+      this.fill.style.width = '0';
+      this.hint.style.opacity = '1';
+      this.pieceCanvas.style.transition = '';
+      
+      requestAnimationFrame(() => this.drawScene());
+    }
+
+    // 渲染：滑块与图形各自使用独立弹射偏移，允许不同步
+    renderPosition() {
+      const s = this.state;
+      if (!s) return;
+      const maxDx = this.getMaxDx();
+      const pieceDx = Math.max(0, Math.min(maxDx, s.baseDx + s.kickPiece));
+      const thumbDx = Math.max(0, Math.min(maxDx, s.baseDx + s.kickThumb));
+
+      this.pieceCanvas.style.transform = `translate(${pieceDx}px, ${s.gapY}px)`;
+      this.thumb.style.transform = `translateX(${thumbDx}px)`;
+      this.fill.style.width = (4 + thumbDx + 18) + 'px';
+      s.currentDx = s.baseDx; // 判定始终按真实拖动位置
+    }
+
+    // 触发弹射：随机只弹滑块、只弹图形，或两者以不同幅度弹，造成视觉错位
+    kick() {
+      const s = this.state;
+      if (!s || !s.dragging || s.locked) return;
+
+      const now = performance.now();
+      if (now - s.lastKickAt < this.KICK_COOLDOWN) return;
+      s.lastKickAt = now;
+
+      const basePower = rand(this.KICK_MIN, this.KICK_MAX);
+      let thumbPower = 0, piecePower = 0;
+      const r = Math.random();
+      if (r < this.KICK_BOTH_CHANCE) {
+        // 两者都弹，但幅度不同
+        thumbPower = basePower;
+        piecePower = basePower * rand(0.35, 0.75);
+      } else if (r < this.KICK_BOTH_CHANCE + (1 - this.KICK_BOTH_CHANCE) / 2) {
+        thumbPower = basePower; // 只弹滑块
+      } else {
+        piecePower = basePower; // 只弹图形
+      }
+
+      const duration = randInt(this.SPRING_DURATION_MIN, this.SPRING_DURATION_MAX);
+      const start = performance.now();
+
+      if (this._kickRaf) cancelAnimationFrame(this._kickRaf);
+
+      const tick = () => {
+        if (!this.state || this.state !== s || !s.dragging || s.locked) {
+          s.kickThumb = 0;
+          s.kickPiece = 0;
+          this._kickRaf = null;
+          return;
+        }
+        const t = Math.min(1, (performance.now() - start) / duration);
+        // 欠阻尼弹簧：先向前冲出，再明显回弹（反向）一下，最后收敛归零
+        // sin 决定振荡相位，exp 决定能量衰减；阻尼越小回弹越明显
+        const wave = Math.sin(t * Math.PI * 2 * this.SPRING_CYCLES)
+          * Math.exp(-this.SPRING_DAMPING * t)
+          * this.SPRING_BOOST;
+        s.kickThumb = thumbPower * wave;
+        s.kickPiece = piecePower * wave;
+        this.renderPosition();
+
+        if (t < 1) {
+          this._kickRaf = requestAnimationFrame(tick);
+        } else {
+          s.kickThumb = 0;
+          s.kickPiece = 0;
+          this._kickRaf = null;
+          this.renderPosition();
+        }
+      };
+      this._kickRaf = requestAnimationFrame(tick);
+    }
+
+    onStart(e) {
+      if (!this.state || this.state.locked) return;
+      e.preventDefault();
+      this.state.dragging = true;
+      this.state.startX = e.clientX;
+      this.state.baseDx = this.state.currentDx;
+      this.state.kickThumb = 0;
+      this.state.kickPiece = 0;
+    }
+
+    onMove(e) {
+      if (!this.state || !this.state.dragging) return;
+
+      const s = this.state;
+      s.baseDx = Math.max(0, Math.min(this.getMaxDx(), s.baseDx + (e.clientX - s.startX)));
+      s.startX = e.clientX;
+      this.renderPosition();
+      this.hint.style.opacity = '0';
+
+      // 滑动中随机向前弹一下
+      if (Math.random() < this.KICK_CHANCE) this.kick();
+    }
+
+    onEnd() {
+      if (!this.state || !this.state.dragging) return;
+      this.state.dragging = false;
+
+      // 停止弹射动画，按真实拖动位置判定，避免瞬间弹射造成误判
+      if (this._kickRaf) {
+        cancelAnimationFrame(this._kickRaf);
+        this._kickRaf = null;
+      }
+      this.state.kickThumb = 0;
+      this.state.kickPiece = 0;
+      this.state.currentDx = this.state.baseDx;
+
+      const offset = Math.abs(this.state.currentDx - this.state.gapX);
+
+      if (offset <= this.TOLERANCE) {
+        this.state.locked = true;
+        const ease = 'cubic-bezier(0.34, 1.7, 0.5, 1)'; // 归位时明显回弹一下
+        
+        this.thumb.style.transition = `transform 0.5s ${ease}`;
+        this.pieceCanvas.style.transition = `transform 0.5s ${ease}`;
+        
+        this.thumb.style.transform = `translateX(${this.state.gapX}px)`;
+        this.fill.style.width = (4 + this.state.gapX + 18) + 'px';
+        this.pieceCanvas.style.transform = `translate(${this.state.gapX}px, ${this.state.gapY}px)`;
+
+        this.thumb.classList.add('done');
+        this.thumb.textContent = '✓';
+        this.resultEl.textContent = '验证通过';
+        this.resultEl.className = 'captcha-slide-result ok';
+        this.hint.style.opacity = '0';
+
+        if (typeof this.onSuccess === 'function') this.onSuccess();
+      } else {
+        this.state.locked = true;
+        this.resultEl.textContent = '位置偏差过大，请重试';
+        this.resultEl.className = 'captcha-slide-result fail';
+
+        const ease = 'cubic-bezier(0.34, 1.2, 0.64, 1)';
+        this.thumb.style.transition = `transform 0.3s ${ease}`;
+        this.pieceCanvas.style.transition = `transform 0.3s ${ease}`;
+        this.thumb.style.transform = 'translateX(0)';
+        this.fill.style.width = '0';
+        this.pieceCanvas.style.transform = `translate(0px, ${this.state.gapY}px)`;
+
+        setTimeout(() => { if (this.state && this.state.locked) this.reset(); }, 800);
+      }
+    }
+  }
+
+  /* ============================================================
+   * 主控类 (Captcha)
+   * ============================================================ */
+  class Captcha {
+    constructor(options = {}) {
+      this.options = options;
+      this.onSuccess = options.onSuccess || function(){};
+      this.onClose = options.onClose || function(){};
+      this.isVerified = false;
+
+      this.initDOM();
+      this.initModules();
+    }
+
+    initDOM() {
+      // 1. 处理外部触发按钮
+      if (typeof this.options.trigger === 'string') {
+        this.triggerBtn = document.querySelector(this.options.trigger);
+      } else if (this.options.trigger instanceof HTMLElement) {
+        this.triggerBtn = this.options.trigger;
+      } else {
+        const btn = document.createElement('button');
+        btn.className = 'captcha-verify-btn';
+        btn.textContent = '点击验证';
+        document.body.appendChild(btn);
+        this.triggerBtn = btn;
+      }
+      
+      this.triggerBtn.classList.add('captcha-verify-btn');
+
+      // 2. 动态插入弹窗 HTML
+      this.mask = document.createElement('div');
+      this.mask.className = 'captcha-modal-mask';
+      this.mask.innerHTML = `
+        <div class="captcha-modal">
+          <button class="captcha-close" aria-label="关闭">&times;</button>
+          <h3>请完成安全验证</h3>
+
+          <div class="captcha-slide-wrap">
+            <div class="captcha-slide-stage" id="captcha-slideStage">
+              <canvas id="captcha-bgCanvas"></canvas>
+              <canvas id="captcha-pieceCanvas"></canvas>
+            </div>
+            <div class="captcha-slide-track" id="captcha-slideTrack">
+              <div class="captcha-slide-fill" id="captcha-slideFill"></div>
+              <div class="captcha-slide-thumb" id="captcha-slideThumb">→</div>
+              <span class="captcha-slide-hint" id="captcha-slideHint">拖动滑块，将图形对齐缺口</span>
+            </div>
+          </div>
+          <div class="captcha-slide-result" id="captcha-slideResult"></div>
+        </div>
+      `;
+      document.body.appendChild(this.mask);
+
+      // 3. 缓存节点
+      this.modal = this.mask.querySelector('.captcha-modal');
+      this.closeBtn = this.mask.querySelector('.captcha-close');
+
+      // 4. 绑定基础事件
+      this.triggerBtn.addEventListener('click', () => this.open());
+      this.closeBtn.addEventListener('click', () => this.close());
+      this.mask.addEventListener('click', e => {
+        if (e.target === this.mask) this.close();
+      });
+    }
+
+    initModules() {
+      this.slideModule = new SlideModule(this.mask);
+
+      this.slideModule.onSuccess = () => {
+        if (this.isVerified) return;
+        this.isVerified = true;
+        
+        this.triggerBtn.classList.add('verified');
+        this.triggerBtn.textContent = '✓ 验证通过';
+        
+        setTimeout(() => this.close(), 1000);
+        this.onSuccess({ type: 'slide' });
+      };
+    }
+
+    open(anchorEl) {
+      // 先以不可见状态显示，测量弹窗最终位置
+      this.modal.style.animation = 'none';
+      this.modal.style.opacity = '0';
+      this.modal.style.transform = 'none';
+      this.mask.classList.add('show');
+      void this.modal.offsetWidth;
+
+      // 计算按钮中心相对弹窗左上角的偏移，作为展开起点（真正的按钮屏幕位置）
+      // 允许外部传入 anchor（如发布按钮），避免隐藏触发器导致原点点落在 (0,0)
+      const anchor = anchorEl || this.triggerBtn;
+      const btnRect = anchor.getBoundingClientRect();
+      const modalRect = this.modal.getBoundingClientRect();
+      const fromX = btnRect.left + btnRect.width / 2 - modalRect.left;
+      const fromY = btnRect.top + btnRect.height / 2 - modalRect.top;
+
+      this.modal.style.setProperty('--from-x', `${fromX}px`);
+      this.modal.style.setProperty('--from-y', `${fromY}px`);
+      this.modal.style.opacity = '';
+      this.modal.style.transform = '';
+      void this.modal.offsetWidth;
+
+      // 从按钮位置向四周展开，带轻微弹性
+      this.modal.style.animation = 'captcha-expand 0.46s cubic-bezier(0.22, 1.2, 0.36, 1) forwards';
+
+      // 重置状态
+      this.slideModule.reset();
+      this.isVerified = false;
+    }
+
+    close() {
+      const verified = this.isVerified;
+      this.mask.classList.remove('show');
+      // 未通过验证就关闭（如点击空白处）→ 通知外部取消待发布任务
+      if (!verified) this.onClose();
+      setTimeout(() => {
+        this.triggerBtn.classList.remove('verified');
+        this.triggerBtn.textContent = '点击验证';
+      }, 300);
+    }
+  }
+
+  // 暴露到全局
+  global.Captcha = Captcha;
+
+})(window);
+</script>
+/* ===== END INLINE CAPTCHA JS ===== */
 
 <script>
 (function () {
@@ -611,6 +1339,45 @@ async function api(path, opts){
 function go(hash){ if (location.hash === hash) renderRoute(); else location.hash = hash; }
 function needLogin(){ if (!state.me) { toast('请先登录', 'err'); go('#/login'); return false; } return true; }
 
+/* ---------------- 详情页链接 / 分享 ---------------- */
+// 点进帖子或模组后，地址栏始终带上内容 id（不新增历史记录，不触发 hashchange）
+function syncDetailUrl(kind, id){
+  const want = (kind === 'mod' ? '#/mod/' : '#/post/') + encodeURIComponent(id);
+  if (location.hash !== want) {
+    try { history.replaceState(null, '', want); } catch { location.hash = want; }
+  }
+}
+function detailUrl(kind, id){
+  return location.origin + location.pathname +
+    (kind === 'mod' ? '#/mod/' : '#/post/') + encodeURIComponent(id);
+}
+async function copyShare(kind, id, btn){
+  const url = detailUrl(kind, id);
+  let done = false;
+  try { await navigator.clipboard.writeText(url); done = true; } catch (_) {}
+  if (!done) {   // 部分手机浏览器 / WebView 不支持异步剪贴板
+    const ta = document.createElement('textarea');
+    ta.value = url; ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;top:0;left:-9999px;opacity:0';
+    document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, url.length);
+    try { done = document.execCommand('copy'); } catch (_) {}
+    ta.remove();
+  }
+  if (done) {
+    toast('链接已复制，快分享给朋友吧', 'ok');
+    if (btn) {
+      const old = btn.innerHTML;
+      btn.classList.add('copied'); btn.innerHTML = '✓ 已复制';
+      setTimeout(() => { btn.classList.remove('copied'); btn.innerHTML = old; }, 2200);
+    }
+  } else {
+    await openModal(`<h3>复制分享链接</h3>
+      <p class="desc">当前环境不支持自动复制，请长按下方链接手动拷贝。</p>
+      <input class="input" id="shareUrlBox" readonly value="${esc(url)}">
+      <div class="modal-actions"><button class="btn" id="rCancel">关闭</button></div>`);
+  }
+}
+
 /* ---------------- 抽屉 ---------------- */
 const ICON = {
   home: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>',
@@ -682,66 +1449,277 @@ function openModal(html){
 function closeModal(v){ $('#mask').classList.add('hide'); if (modalResolve) { modalResolve(v); modalResolve = null; } }
 $('#mask').addEventListener('click', e => { if (e.target === $('#mask')) closeModal(null); });
 
-/* ---------------- Markdown（先转义，再解析，杜绝 XSS） ---------------- */
-function safeUrl(u){
-  const s = String(u || '').trim();
-  if (/^https?:\/\//i.test(s)) return s;
-  if (s.startsWith('/') && !s.startsWith('//')) return s;
-  return '#';
-}
-function inline(s){
-  return s
-    .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, a, u) => `<img src="${safeUrl(u)}" alt="${a}" loading="lazy">`)
-    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, t, u) => `<a href="${safeUrl(u)}" target="_blank" rel="noopener noreferrer">${t}</a>`)
-    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/~~([^~]+)~~/g, '<del>$1</del>')
-    .replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>')
-    .replace(/`([^`\n]+)`/g, '<code>$1</code>');
-}
-function mdToHtml(src){
-  const codes = [];
-  let s = String(src || '').replace(/```([\w+-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
-    codes.push(`<pre><code data-lang="${esc(lang)}">${esc(code)}</code></pre>`);
-    return '\u0001CODE' + (codes.length - 1) + '\u0001';
+/* ============================================================
+   Markdown：CommonMark / GFM 语法 + 受控的内联 HTML
+   · 原生语法：ATX/Setext 标题、围栏/行内代码、块引用、有序/无序/嵌套列表、
+     任务列表、GFM 表格（含对齐）、水平线、强调 *** / ** / *、删除线 ~~、
+     高亮 ==、链接 / 图片 / 尖括号自动链接 / 裸 URL / 反斜杠转义
+   · 内联 HTML 本来就是 CommonMark 的 Raw HTML 规则：
+     白名单标签原样生效（<video> <audio> <source> <details> <table> …），
+     属性按标签白名单过滤，URL 拒绝 javascript:/data:/vbscript: 等，
+     on* 事件 / style / srcdoc 一律剔除；非白名单标签退化为纯文本
+   · 纯字符串实现、零外部依赖：Node 与浏览器同构，可直接跑测试
+   ============================================================ */
+const MD_TAGS = new Set([
+  'p','div','span','br','hr','h1','h2','h3','h4','h5','h6',
+  'blockquote','pre','code','ul','ol','li','dl','dt','dd',
+  'table','thead','tbody','tfoot','tr','th','td','caption','colgroup','col',
+  'details','summary','figure','figcaption','section','article','aside',
+  'header','footer','nav','main','center','address',
+  'a','strong','b','em','i','u','s','del','ins','mark','sub','sup','small',
+  'big','abbr','cite','q','kbd','samp','var','time','wbr','bdi','bdo','ruby','rt','rp',
+  'img','video','audio','source','track','picture',
+]);
+const MD_VOID = new Set(['br','hr','img','source','track','wbr','col']);
+const MD_BOOL = new Set(['controls','autoplay','loop','muted','playsinline','open',
+  'default','hidden','checked','disabled','readonly','required','download','reversed']);
+const MD_COMMON = ['class','id','title','lang','dir','role','aria-label','aria-hidden',
+  'width','height','align','hidden','data-lang'];
+const MD_ATTRS = {
+  a:          ['href','target','rel','download','hreflang','type'],
+  img:        ['src','alt','width','height','loading','decoding','srcset','sizes','crossorigin'],
+  video:      ['src','poster','controls','autoplay','loop','muted','playsinline','preload','crossorigin'],
+  audio:      ['src','controls','autoplay','loop','muted','preload','crossorigin'],
+  source:     ['src','type','media','srcset','sizes'],
+  track:      ['src','kind','srclang','label','default'],
+  picture:    [],
+  ol:         ['start','type','reversed'],
+  li:         ['value'],
+  th:         ['colspan','rowspan','scope'],
+  td:         ['colspan','rowspan'],
+  col:        ['span'], colgroup: ['span'],
+  details:    ['open'],
+  code:       ['data-lang'], pre: ['data-lang'],
+  table:      ['border','cellspacing','cellpadding'],
+  q:          ['cite'], blockquote: ['cite'],
+  time:       ['datetime'],
+};
+const mdAttrOk = (tag, n) => MD_COMMON.includes(n) || (MD_ATTRS[tag] || []).includes(n);
+
+/* HTML 实体解码：用于「检测危险协议」与还原属性值，避免 &colon; 之类绕过 */
+function mdDecode(s){
+  return String(s == null ? '' : s).replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (all, e) => {
+    if (e[0] === '#') {
+      const n = /^#x/i.test(e) ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+      return Number.isFinite(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : all;
+    }
+    const map = { amp:'&', lt:'<', gt:'>', quot:'"', apos:"'", nbsp:'\u00a0', colon:':' };
+    return Object.prototype.hasOwnProperty.call(map, e.toLowerCase()) ? map[e.toLowerCase()] : all;
   });
-  s = esc(s);
-  const lines = s.split('\n');
-  let out = '', para = [], list = null, quote = [];
-  const flushPara = () => { if (para.length) { out += '<p>' + inline(para.join('<br>')) + '</p>'; para = []; } };
-  const flushList = () => { if (list) { out += `<${list}>` + listBuf.join('') + `</${list}>`; list = null; listBuf = []; } };
-  const flushQuote = () => { if (quote.length) { out += '<blockquote>' + inline(quote.join('<br>')) + '</blockquote>'; quote = []; } };
-  let listBuf = [];
-  for (let raw of lines) {
-    const line = raw.replace(/\s+$/, '');
-    if (/^\u0001CODE\d+\u0001$/.test(line.trim())) {
-      flushPara(); flushList(); flushQuote();
-      out += codes[Number(line.trim().match(/CODE(\d+)/)[1])];
-      continue;
-    }
-    if (line.trim() === '') { flushPara(); flushList(); flushQuote(); continue; }
-    if (/^(-{3,}|\*{3,})$/.test(line.trim())) { flushPara(); flushList(); flushQuote(); out += '<hr>'; continue; }
-    let m;
-    if ((m = line.match(/^(#{1,6})\s+(.*)$/))) {
-      flushPara(); flushList(); flushQuote();
-      const n = m[1].length; out += `<h${n}>${inline(m[2])}</h${n}>`; continue;
-    }
-    if ((m = line.match(/^&gt;\s?(.*)$/))) {
-      flushPara(); flushList(); quote.push(m[1]); continue;
-    }
-    if ((m = line.match(/^\s*[-*+]\s+(.*)$/))) {
-      flushPara(); flushQuote();
-      if (list !== 'ul') { flushList(); list = 'ul'; }
-      listBuf.push('<li>' + inline(m[1]) + '</li>'); continue;
-    }
-    if ((m = line.match(/^\s*\d+\.\s+(.*)$/))) {
-      flushPara(); flushQuote();
-      if (list !== 'ol') { flushList(); list = 'ol'; }
-      listBuf.push('<li>' + inline(m[1]) + '</li>'); continue;
-    }
-    flushList(); flushQuote(); para.push(line);
+}
+/* URL 白名单：只拒绝危险/未知协议，其余（http(s)、//、/、#、mailto、tel、相对路径）放行 */
+function mdUrlOk(u){
+  const d = mdDecode(u).replace(/[\u0000-\u0020]+/g, '').toLowerCase();
+  if (/^(javascript|data|vbscript|file|blob|filesystem):/.test(d)) return false;
+  const c = d.indexOf(':'), s = d.indexOf('/'), h = d.indexOf('#');
+  if (c > -1 && (s === -1 || c < s) && (h === -1 || c < h) &&
+      !/^(https?|mailto|tel|ftp):/.test(d)) return false;
+  return true;
+}
+const mdSafeUrl = u => mdUrlOk(u) ? String(u == null ? '' : u).trim() : '#';
+function mdCleanSrcset(v){
+  return String(v).split(',').map(part => {
+    const m = part.trim().match(/^(\S+)(\s+[\d.]+[wx])?$/);
+    if (!m || !mdUrlOk(m[1])) return '';
+    return (m[1] + (m[2] || '')).trim();
+  }).filter(Boolean).join(', ');
+}
+function mdIsUrlAttr(tag, n){
+  if (tag === 'a') return n === 'href';
+  if (['img','video','audio','source','track','picture'].includes(tag)) return ['src','poster'].includes(n);
+  if (tag === 'blockquote' || tag === 'q') return n === 'cite';
+  return false;
+}
+/* 把一个原始 HTML 标签清洗成安全 HTML；返回 null 表示该标签应退化为纯文本 */
+function mdCleanTag(raw){
+  const m = raw.match(/^<(\/?)([a-zA-Z][a-zA-Z0-9-]*)([^<>]*?)\s*(\/?)>$/);
+  if (!m) return null;
+  const tag = m[2].toLowerCase();
+  if (!MD_TAGS.has(tag)) return null;
+  if (m[1]) return '</' + tag + '>';
+  const selfClose = m[4] === '/';
+  const out = [];
+  const re = /([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*(?:=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+  let a, href = false;
+  while ((a = re.exec(m[3]))) {
+    const n = a[1].toLowerCase();
+    if (/^on/i.test(n)) continue;                                   // 所有事件属性
+    if (['style','srcdoc','formaction','xlink:href','action','background',
+         'dynsrc','lowsrc','xmlns'].includes(n)) continue;
+    if (!mdAttrOk(tag, n)) continue;
+    let v = mdDecode(a[2] !== undefined ? a[2] : (a[3] !== undefined ? a[3] : (a[4] !== undefined ? a[4] : '')));
+    if (mdIsUrlAttr(tag, n) && !mdUrlOk(v)) continue;
+    if (n === 'srcset') { v = mdCleanSrcset(v); if (!v) continue; }
+    if (n === 'target') v = /^_(blank|self|parent|top)$/i.test(v.trim()) ? v.trim().toLowerCase() : '_blank';
+    if (tag === 'a' && n === 'rel') continue;
+    if (tag === 'a' && n === 'href') href = true;
+    if (MD_BOOL.has(n)) { out.push(n); continue; }
+    out.push(n + '="' + esc(v) + '"');
   }
-  flushPara(); flushList(); flushQuote();
+  if (tag === 'a' && href) out.push('rel="noopener noreferrer"');
+  const open = '<' + tag + (out.length ? ' ' + out.join(' ') : '') + '>';
+  // <video/> 这类自闭合的非空元素补闭合标签，否则会吞掉后面的内容
+  return (selfClose && !MD_VOID.has(tag)) ? open + '</' + tag + '>' : open;
+}
+
+/* 占位符：所有「已经是 HTML」的片段先存起来，避免被 Markdown 规则二次改写 */
+const MD_ST = '\u0001';
+function mdPut(st, html){ const i = st.push(html) - 1; return MD_ST + 'M' + i + MD_ST; }
+function mdRestore(s, st){ return s.replace(/\u0001M(\d+)\u0001/g, (_, i) => st[+i] ?? ''); }
+
+/* 行内语法：入参是「已 esc、已抽走 HTML/代码」的文本，返回仍含占位符的 HTML */
+function mdInline(s, st){
+  let h = esc(s);
+  const put = x => mdPut(st, x);
+  // 图片 ![alt](url "title")
+  h = h.replace(/!\[([^\]]*)\]\(\s*([^\s)]+?)(?:\s+&quot;(.*?)&quot;)?\s*\)/g,
+    (_, alt, u, t) => put('<img src="' + (mdUrlOk(u) ? u : '#') + '" alt="' + alt + '"' +
+      (t ? ' title="' + t + '"' : '') + ' loading="lazy">'));
+  // 链接 [text](url "title")
+  h = h.replace(/\[([^\]]+)\]\(\s*([^\s)]+?)(?:\s+&quot;(.*?)&quot;)?\s*\)/g,
+    (_, txt, u, t) => put('<a href="' + (mdUrlOk(u) ? u : '#') + '" target="_blank" rel="noopener noreferrer"' +
+      (t ? ' title="' + t + '"' : '') + '>' + txt + '</a>'));
+  // GFM 裸 URL 自动链接（链接/图片产物已变占位符，不会重复处理）
+  h = h.replace(/(^|[\s(])(https?:\/\/[^\s<\u0001]+)/g, (all, pre, u) => {
+    const clean = u.replace(/[.,;:!?)\]]+$/, '');
+    return pre + put('<a href="' + clean + '" target="_blank" rel="noopener noreferrer">' + clean + '</a>') +
+      u.slice(clean.length);
+  });
+  // 强调（顺序：粗斜体 → 粗体 → 斜体）
+  h = h.replace(/\*\*\*([\s\S]+?)\*\*\*/g, (_, x) => put('<strong><em>' + x + '</em></strong>'));
+  h = h.replace(/\*\*([\s\S]+?)\*\*/g, (_, x) => put('<strong>' + x + '</strong>'));
+  h = h.replace(/__([\s\S]+?)__/g, (_, x) => put('<strong>' + x + '</strong>'));
+  // 不使用后行断言（lookbehind）：iOS Safari < 16.4 会在脚本解析阶段直接抛 SyntaxError
+  h = h.replace(/(^|[^A-Za-z0-9])\*([^*\n]+?)\*(?!\*)/g, (_, pre, x) => pre + put('<em>' + x + '</em>'));
+  h = h.replace(/(^|[^A-Za-z0-9])_([^_\n]+?)_(?![A-Za-z0-9])/g, (_, pre, x) => pre + put('<em>' + x + '</em>'));
+  h = h.replace(/~~([\s\S]+?)~~/g, (_, x) => put('<del>' + x + '</del>'));
+  h = h.replace(/==([\s\S]+?)==/g, (_, x) => put('<mark>' + x + '</mark>'));
+  h = h.replace(/\n/g, '<br>');
+  return h;
+}
+
+/* GFM 表格 */
+function mdCells(l){
+  return l.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(x => x.trim());
+}
+const MD_SEP = /^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$/;
+
+/* 列表（支持嵌套与任务列表） */
+function mdParseList(lines, start, st){
+  const base = (lines[start].match(/^\s*/) || [''])[0].length;
+  const ordered = /^\s*\d+[.)]\s/.test(lines[start]);
+  const tag = ordered ? 'ol' : 'ul';
+  let i = start; const items = [];
+  while (i < lines.length) {
+    const raw = lines[i];
+    const ind = (raw.match(/^\s*/) || [''])[0].length;
+    const m = raw.match(/^\s*(?:[-*+]|\d+[.)])\s+(.*)$/);
+    if (!m) {
+      if (items.length && ind > base && raw.trim()) { items[items.length - 1].extra.push(raw.trim()); i++; continue; }
+      break;
+    }
+    if (ind < base) break;
+    if (ind > base) { if (items.length) { items[items.length - 1].sub.push(raw); i++; continue; } break; }
+    if (/^\s*\d+[.)]\s/.test(raw) !== ordered) break;
+    items.push({ text: m[1], sub: [], extra: [] }); i++;
+  }
+  let html = '<' + tag + '>';
+  for (const it of items) {
+    let inner = mdInline(it.text, st);
+    const tm = inner.match(/^\[([ xX])\]\s*/);   // GFM 任务列表
+    if (tm) inner = '<span class="md-task' + (tm[1].trim() ? ' done' : '') + '">' +
+      (tm[1].trim() ? '☑' : '☐') + '</span> ' + inner.slice(tm[0].length);
+    if (it.extra.length) inner += ' ' + mdInline(it.extra.join(' '), st);
+    if (it.sub.length) inner += mdParseList(it.sub, 0, st).html;
+    html += '<li>' + inner + '</li>';
+  }
+  return { html: html + '</' + tag + '>', next: i };
+}
+
+/* 块级解析 */
+function mdRenderBlocks(src, st){
+  const lines = src.split('\n');
+  let out = '', i = 0;
+  const blank = l => !l.trim();
+  while (i < lines.length) {
+    const line = lines[i].replace(/\s+$/, '');
+    if (/^\s*\u0001M\d+\u0001\s*$/.test(line)) { out += line.trim(); i++; continue; }  // 预渲染块
+    if (blank(line)) { i++; continue; }
+    // 水平线（Setext 的 --- 在段落内单独判断）
+    if (/^\s{0,3}([-*_])\s*(?:\1\s*){2,}$/.test(line)) { out += '<hr>'; i++; continue; }
+    // ATX 标题
+    let m = line.match(/^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/);
+    if (m) { const n = m[1].length; out += '<h' + n + '>' + mdInline(m[2], st) + '</h' + n + '>'; i++; continue; }
+    // 块引用（递归）
+    if (/^\s{0,3}>/.test(line)) {
+      const buf = [];
+      while (i < lines.length && /^\s{0,3}>/.test(lines[i])) {
+        buf.push(lines[i].replace(/^\s{0,3}>\s?/, '')); i++;
+      }
+      out += '<blockquote>' + mdRenderBlocks(buf.join('\n'), st) + '</blockquote>'; continue;
+    }
+    // 表格
+    if (line.includes('|') && i + 1 < lines.length && MD_SEP.test(lines[i + 1])) {
+      const head = mdCells(line), spec = mdCells(lines[i + 1]);
+      const align = spec.map(c => c.startsWith(':') && c.endsWith(':') ? 'center' : (c.endsWith(':') ? 'right' : 'left'));
+      let t = '<table><thead><tr>';
+      head.forEach((c, k) => t += '<th' + (align[k] && align[k] !== 'left' ? ' align="' + align[k] + '"' : '') + '>' + mdInline(c, st) + '</th>');
+      t += '</tr></thead><tbody>'; i += 2;
+      while (i < lines.length && lines[i].includes('|') && !blank(lines[i])) {
+        const cs = mdCells(lines[i]); t += '<tr>';
+        for (let k = 0; k < head.length; k++) t += '<td' + (align[k] && align[k] !== 'left' ? ' align="' + align[k] + '"' : '') + '>' + mdInline(cs[k] || '', st) + '</td>';
+        t += '</tr>'; i++;
+      }
+      out += t + '</tbody></table>'; continue;
+    }
+    // 列表
+    if (/^\s*(?:[-*+]|\d+[.)])\s+/.test(line)) {
+      const r = mdParseList(lines, i, st); out += r.html; i = r.next; continue;
+    }
+    // 段落 + Setext 标题
+    const buf = [];
+    while (i < lines.length && !blank(lines[i]) &&
+      !/^\s{0,3}(#{1,6}\s|>|(?:[-*+]|\d+[.)])\s)/.test(lines[i]) &&
+      !/^\s{0,3}([-*_])\s*(?:\1\s*){2,}$/.test(lines[i]) &&
+      !/^\s*\u0001M\d+\u0001\s*$/.test(lines[i]) &&
+      !(lines[i].includes('|') && i + 1 < lines.length && MD_SEP.test(lines[i + 1]))) {
+      buf.push(lines[i]); i++;
+      if (i < lines.length && /^\s{0,3}(=+|-+)\s*$/.test(lines[i])) {
+        const n = lines[i].trim()[0] === '=' ? 1 : 2;
+        out += '<h' + n + '>' + mdInline(buf.join('\n'), st) + '</h' + n + '>'; i++; buf.length = 0; break;
+      }
+    }
+    if (buf.length) out += '<p>' + mdInline(buf.join('\n'), st) + '</p>';
+  }
   return out;
+}
+
+/* 入口：预处理 → 块渲染 → 统一回填占位符 */
+function mdToHtml(src){
+  const st = [];
+  const put = x => mdPut(st, x);
+  let s = String(src == null ? '' : src).replace(/\r\n?/g, '\n');
+  // 1. HTML 注释
+  s = s.replace(/<!--[\s\S]*?-->/g, () => put(''));
+  // 2. 围栏代码块（``` / ~~~，带语言标记）
+  s = s.replace(/^ {0,3}(`{3,}|~{3,})([^\n]*)\n([\s\S]*?)^ {0,3}\1[ \t]*$/gm,
+    (_, fence, info, code) => put('<pre><code data-lang="' + esc((info || '').trim().split(/\s+/)[0] || '') +
+      '">' + esc(code.replace(/\n$/, '')) + '</code></pre>'));
+  // 3. 行内代码（支持多反引号）
+  s = s.replace(/(`+)([\s\S]*?)\1/g, (all, ticks, code) =>
+    code.trim() ? put('<code>' + esc(code.replace(/^ | $/g, '')) + '</code>') : all);
+  // 4. 反斜杠转义（CommonMark 可转义的 ASCII 标点）
+  s = s.replace(/\\([\\`*_{}\[\]()#+\-.!>|~<>])/g, (_, ch) => put(esc(ch)));
+  // 5. 尖括号自动链接 <https://…> / <mailto:…> / <邮箱>
+  s = s.replace(/<(https?:\/\/|mailto:|ftp:\/\/)([^\s<>]+)>/gi,
+    (_, p, rest) => { const u = p + rest; return put('<a href="' + esc(mdSafeUrl(u)) + '" target="_blank" rel="noopener noreferrer">' + esc(u) + '</a>'); });
+  s = s.replace(/<([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})>/g,
+    (_, e) => put('<a href="mailto:' + esc(e) + '">' + esc(e) + '</a>'));
+  // 6. 内联 HTML：白名单标签清洗后保留，其余退化为纯文本
+  s = s.replace(/<(\/?)([a-zA-Z][a-zA-Z0-9-]*)([^<>]*?)\s*(\/?)>/g,
+    raw => { const c = mdCleanTag(raw); return put(c === null ? esc(raw) : c); });
+  // 7. 块渲染 + 一次性回填
+  return mdRestore(mdRenderBlocks(s, st), st);
 }
 
 /* ---------------- 文件上传（图片 / 模组包，带真实进度） ---------------- */
@@ -961,18 +1939,15 @@ async function loadPosts(){
     } else {
       box.innerHTML = d.items.map((p, i) => `
         <div class="card post-card item-in" style="animation-delay:${i * 55}ms" data-id="${esc(p.id)}">
-          ${p.images && p.images[0] ? `<img class="post-thumb" src="${esc(p.images[0])}" alt="" loading="lazy">` : ''}
-          <div style="padding:15px 16px">
+          <div class="pc-main">
             <div class="t">${esc(p.title)}</div>
-            <div class="ex">${esc(p.excerpt)}</div>
             <div class="meta">
-              <span class="au">${avatarHtml(p.author)} ${userLink(p.author, p.author.displayName)}</span>
+              <span class="au">${userLink(p.author, p.author.displayName)}</span>
               <span>${fmtTime(p.createdAt)}</span>
               ${p.format === 'markdown' ? '<span class="badge">Markdown</span>' : ''}
-              <span class="spacer"></span>
-              <span>👁 ${fmtNum(p.views)}</span><span>♥ ${fmtNum(p.likes)}</span><span>💬 ${fmtNum(p.commentCount)}</span>
             </div>
           </div>
+          <div class="pc-stat"><span>♥ ${fmtNum(p.likes)}</span><span>💬 ${fmtNum(p.commentCount)}</span></div>
         </div>`).join('');
       box.querySelectorAll('[data-id]').forEach(el => el.onclick = () => go('#/post/' + el.dataset.id));
     }
@@ -1003,6 +1978,7 @@ async function viewPost(id){
       ${p.images && p.images.length ? `<div class="gallery">${p.images.map(u => `<img src="${esc(u)}" alt="" loading="lazy">`).join('')}</div>` : ''}
       <div class="action-bar" style="margin:16px -18px -20px">
         <button class="btn sm ${p.liked ? 'like-btn on' : ''}" id="likeBtn">${p.liked ? '♥ 已点赞' : '♡ 点赞'} · <span id="likeNum">${fmtNum(p.likes)}</span></button>
+        <button class="btn sm share-btn" id="sharePost">🔗 分享链接</button>
         <button class="btn sm" id="reportBtn">⚑ 举报</button>
         ${p.canEdit ? '<button class="btn sm" id="editPost">✎ 编辑帖子</button>' : ''}
         <span class="spacer"></span>
@@ -1018,6 +1994,8 @@ async function viewPost(id){
     </div>
     <div id="hotBox"></div>`;
   $('#app').querySelectorAll('.gallery img').forEach(img => img.onclick = () => lightbox(img.src));
+  syncDetailUrl('post', p.id);
+  $('#sharePost').onclick = () => copyShare('post', p.id, $('#sharePost'));
   $('#likeBtn').onclick = async () => {
     if (!needLogin()) return;
     try {
@@ -1100,6 +2078,39 @@ function btnBusy(el, on, label){
   if (on) { el.dataset.old = el.innerHTML; el.disabled = true; el.innerHTML = '<span class="spinner sm"></span> ' + esc(label); }
   else { el.disabled = false; if (el.dataset.old) el.innerHTML = el.dataset.old; }
 }
+/* ---------------- 人机验证：发帖 / 发模组前触发 ----------------
+   仅用隐藏的触发按钮承载 Captcha 实例；发布按钮点击时先校验表单，
+   再打开人机验证，只有滑块验证通过（onSuccess）才执行真正的发布。
+   点击验证码空白处关闭时不会触发 onSuccess，因此不会发布。            */
+let captchaInst = null;
+function ensureCaptcha(){
+  if (captchaInst) return captchaInst;
+  if (!window.Captcha) return null;
+  const dummy = document.createElement('button');
+  dummy.setAttribute('aria-hidden', 'true');
+  dummy.style.display = 'none';
+  document.body.appendChild(dummy);
+  captchaInst = new window.Captcha({
+    trigger: dummy,
+    onSuccess: () => {
+      const fn = state.pendingPublish;
+      state.pendingPublish = null;
+      if (typeof fn === 'function') fn();
+    },
+    onClose: () => { state.pendingPublish = null; } // 点空白处关闭 → 不发布
+  });
+  return captchaInst;
+}
+function runWithCaptcha(publishFn, anchorEl){
+  state.pendingPublish = publishFn;
+  const c = ensureCaptcha();
+  if (!c) { // 验证码未加载时降级：直接发布，避免功能不可用
+    const fn = state.pendingPublish; state.pendingPublish = null;
+    if (typeof fn === 'function') fn();
+    return;
+  }
+  c.open(anchorEl);
+}
 async function viewNew(editId){
   if (!needLogin()) return;
   let edit = null;
@@ -1140,19 +2151,24 @@ async function viewNew(editId){
     if (!box.classList.contains('hide')) $('#mdPreview').innerHTML = state.postFormat === 'markdown'
       ? mdToHtml($('#pBody').value) : `<div class="plain" style="white-space:pre-wrap">${esc($('#pBody').value)}</div>`;
   };
-  $('#publishBtn').onclick = async () => {
+  $('#publishBtn').onclick = () => {
     const title = $('#pTitle').value.trim(), body = $('#pBody').value.trim();
     if (title.length < 2) { toast('标题至少 2 个字', 'err'); return; }
     if (body.length < 2) { toast('内容不能为空', 'err'); return; }
-    btnBusy($('#publishBtn'), true, edit ? '保存中…' : '发布中…');
-    try {
-      const payload = { title, body, format:state.postFormat, images:state.postImages };
-      const d = edit
-        ? await api('/api/posts/' + edit.id + '/edit', { method:'POST', body:payload })
-        : await api('/api/posts', { method:'POST', body:payload });
-      toast(edit ? '修改已保存' : '发布成功', 'ok');
-      go('#/post/' + (edit ? edit.id : d.id));
-    } catch (e) { toast(e.message, 'err'); btnBusy($('#publishBtn'), false); }
+    const payload = { title, body, format:state.postFormat, images:state.postImages };
+    const publishBtn = $('#publishBtn');
+    const publish = async () => {
+      const btn = $('#publishBtn') || publishBtn;
+      btnBusy(btn, true, edit ? '保存中…' : '发布中…');
+      try {
+        const d = edit
+          ? await api('/api/posts/' + edit.id + '/edit', { method:'POST', body:payload })
+          : await api('/api/posts', { method:'POST', body:payload });
+        toast(edit ? '修改已保存' : '发布成功', 'ok');
+        go('#/post/' + (edit ? edit.id : d.id));
+      } catch (e) { toast(e.message, 'err'); btnBusy(btn, false); }
+    };
+    runWithCaptcha(publish, publishBtn);
   };
   setFmt(state.postFormat);
   renderUpGrid();
@@ -1161,7 +2177,9 @@ function setFmt(f){
   state.postFormat = f;
   $('#fmtPlain').classList.toggle('on', f === 'plain');
   $('#fmtMd').classList.toggle('on', f === 'markdown');
-  $('#fmtHint').textContent = f === 'markdown' ? '支持标题、粗斜体、列表、引用、代码块、链接与图片。' : '标准文本会原样保留换行与空格。';
+  $('#fmtHint').textContent = f === 'markdown'
+    ? '标准 Markdown / GFM：标题、粗斜体、列表、任务列表、表格、引用、代码块、链接图片；也支持 <video>、<audio>、<details> 等安全 HTML 标签。'
+    : '标准文本会原样保留换行与空格。';
 }
 
 /* ---------------- 视图：模组中心 ---------------- */
@@ -1232,10 +2250,13 @@ async function viewMod(id){
         </div>`).join('')}</div></div>` : ''}
       <div class="action-bar" style="margin:18px -18px -20px">
         <button class="btn sm" id="mReport">⚑ 举报</button>
+        <button class="btn sm share-btn" id="shareMod">🔗 分享链接</button>
         ${m.canEdit ? '<button class="btn sm" id="editMod">✎ 编辑模组</button>' : ''}
         <span class="spacer"></span>
         <button class="btn sm ghost" onclick="location.hash='#/mods'">← 返回模组中心</button></div></div>`;
     $('#mReport').onclick = () => reportDialog('mod', m.id);
+    syncDetailUrl('mod', m.id);
+    $('#shareMod').onclick = () => copyShare('mod', m.id, $('#shareMod'));
     const em = $('#editMod'); if (em) em.onclick = () => go('#/mod/' + m.id + '/edit');
     const cp = $('#copyDl');
     if (cp && m.file) cp.onclick = async () => {
@@ -1303,27 +2324,32 @@ async function viewModNew(editId){
     if (i >= 0) { state.modLoaders.splice(i,1); c.classList.remove('on'); }
     else { state.modLoaders.push(v); c.classList.add('on'); }
   });
-  $('#mPublish').onclick = async () => {
+  $('#mPublish').onclick = () => {
     const name = $('#mName').value.trim(), summary = $('#mSummary').value.trim();
     const versions = $('#mVersions').value.split(/[,，、\n]/).map(s => s.trim()).filter(Boolean).slice(0,20);
     if (name.length < 2) { toast('请填写模组名称', 'err'); return; }
     if (summary.length < 5) { toast('简介至少 5 个字', 'err'); return; }
     if (!versions.length) { toast('请至少填写一个支持的版本', 'err'); return; }
     if (!state.modLoaders.length) { toast('请至少选择一个加载器', 'err'); return; }
-    btnBusy($('#mPublish'), true, edit ? '保存中…' : '发布中…');
-    try {
-      const f = state.modFile;
-      const payload = {
-        name, summary, image:state.modImage, introImages:state.modIntro,
-        versions, loaders:state.modLoaders, dependencies:state.modDeps,
-        fileUrl: f ? f.url : '', fileName: f ? f.name : '', fileSize: f ? f.size : 0,
-      };
-      const d = edit
-        ? await api('/api/mods/' + edit.id + '/edit', { method:'POST', body:payload })
-        : await api('/api/mods', { method:'POST', body:payload });
-      toast(edit ? '修改已保存' : '发布成功', 'ok');
-      go('#/mod/' + (edit ? edit.id : d.id));
-    } catch (e) { toast(e.message, 'err'); btnBusy($('#mPublish'), false); }
+    const f = state.modFile;
+    const payload = {
+      name, summary, image:state.modImage, introImages:state.modIntro,
+      versions, loaders:state.modLoaders, dependencies:state.modDeps,
+      fileUrl: f ? f.url : '', fileName: f ? f.name : '', fileSize: f ? f.size : 0,
+    };
+    const publishBtn = $('#mPublish');
+    const publish = async () => {
+      const btn = $('#mPublish') || publishBtn;
+      btnBusy(btn, true, edit ? '保存中…' : '发布中…');
+      try {
+        const d = edit
+          ? await api('/api/mods/' + edit.id + '/edit', { method:'POST', body:payload })
+          : await api('/api/mods', { method:'POST', body:payload });
+        toast(edit ? '修改已保存' : '发布成功', 'ok');
+        go('#/mod/' + (edit ? edit.id : d.id));
+      } catch (e) { toast(e.message, 'err'); btnBusy(btn, false); }
+    };
+    runWithCaptcha(publish, publishBtn);
   };
   renderModImage();
   renderModIntro();
@@ -1343,12 +2369,10 @@ async function viewUser(key){
   }
   const u = d.profile, s = d.stats;
   const postCard = (p, i) => `<div class="card post-card item-in" style="animation-delay:${i * 55}ms" data-post="${esc(p.id)}">
-    ${p.images && p.images[0] ? `<img class="post-thumb" src="${esc(p.images[0])}" alt="" loading="lazy">` : ''}
-    <div style="padding:13px 16px"><div class="t">${esc(p.title)}</div>
-      <div class="ex">${esc(p.excerpt)}</div>
-      <div class="meta"><span>${fmtTime(p.createdAt)}</span><span class="spacer"></span>
-        <span>👁 ${fmtNum(p.views)}</span><span>♥ ${fmtNum(p.likes)}</span><span>💬 ${fmtNum(p.commentCount)}</span></div>
-    </div></div>`;
+    <div class="pc-main"><div class="t">${esc(p.title)}</div>
+      <div class="meta"><span>${fmtTime(p.createdAt)}</span></div></div>
+    <div class="pc-stat"><span>♥ ${fmtNum(p.likes)}</span><span>💬 ${fmtNum(p.commentCount)}</span></div>
+  </div>`;
   const modCard = (m, i) => `<div class="mod-card item-in" style="animation-delay:${i * 55}ms" data-mod="${esc(m.id)}">
     <div class="mod-cover">${m.image ? `<img src="${esc(m.image)}" alt="" loading="lazy">` : '🧩'}</div>
     <div class="mod-body"><div class="n">${esc(m.name)}</div><div class="s">${esc(m.summary)}</div>
