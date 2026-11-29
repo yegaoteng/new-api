@@ -9,12 +9,14 @@
   --primary:#5b6cf0;--primary-h:#4655d8;--primary-soft:#eef0ff;
   --bg:#f5f6fb;--card:#fff;--text:#1e2230;--muted:#858ba0;--border:#e7e9f1;
   --hover:#f7f8fd;--danger:#e5484d;--success:#12a06a;--warn:#e8930c;
+  --card-glass:rgba(255,255,255,.48);--hover-glass:rgba(247,248,253,.62);
   --radius:14px;--shadow:0 1px 2px rgba(30,34,48,.04),0 6px 20px -8px rgba(30,34,48,.12);
 }
 html[data-theme="dark"]{
   --primary:#8b96ff;--primary-h:#a3abff;--primary-soft:#272c50;
   --bg:#111319;--card:#1a1e28;--text:#e9ebf3;--muted:#8b90a4;--border:#2a2f3d;
-  --hover:#232836;--shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px -10px rgba(0,0,0,.6);
+  --hover:#232836;--card-glass:rgba(26,30,40,.52);--hover-glass:rgba(35,40,54,.66);
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px -10px rgba(0,0,0,.6);
 }
 *{box-sizing:border-box}
 html,body{margin:0;padding:0}
@@ -82,6 +84,9 @@ img{max-width:100%}
 .input,textarea.input,select.input{width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:10px;
   background:var(--bg);color:var(--text);outline:none;transition:.15s;font-size:14px}
 .input:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(91,108,240,.14);background:var(--card)}
+/* 搜索栏内部控件同样半透明，避免挡住背景 */
+.search-card .input{background:var(--card-glass)}
+.search-card .input:focus{background:var(--card-glass)}
 textarea.input{resize:vertical;min-height:170px;line-height:1.7}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .seg{display:inline-flex;background:var(--hover);border:1px solid var(--border);border-radius:10px;padding:3px;gap:2px}
@@ -97,8 +102,16 @@ textarea.input{resize:vertical;min-height:170px;line-height:1.7}
 /* 卡片列表 */
 .card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);
   box-shadow:var(--shadow);overflow:hidden;margin-bottom:12px}
+/* 半透明玻璃卡片：让下方氛围背景（圆弧/光晕）透出来 */
+/* 仅用半透明背景，不用 backdrop-filter：它与 transform 动画叠加会在移动端造成合成层撕裂 */
+.card.post-card,.search-card{background:var(--card-glass);isolation:isolate}
+/* 详情页/正文卡片也半透明，让背景透出 */
+.card.detail{background:var(--card-glass);isolation:isolate}
+.detail .article{background:rgba(255,255,255,.14);border-radius:10px;padding:2px 10px}
+html[data-theme="dark"] .detail .article{background:rgba(0,0,0,.12)}
+
 .post-card{padding:12px 14px;cursor:pointer;transition:.15s;display:flex;align-items:center;gap:12px}
-.post-card:hover{background:var(--hover)}
+.post-card:hover{background:var(--hover-glass)}
 .post-card .pc-main{flex:1;min-width:0}
 .post-card .t{font-size:15px;font-weight:700;line-height:1.4;word-break:break-word;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -434,58 +447,87 @@ textarea.input{resize:vertical;min-height:170px;line-height:1.7}
    ============================================================ */
 .wrap{position:relative;z-index:1}
 .bg-stage{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;
-  perspective:900px;transform-style:preserve-3d}
-.bg-stage::after{content:'';position:absolute;inset:0;
-  background:radial-gradient(ellipse at 50% 50%,transparent 30%,var(--bg) 100%);
-  opacity:.55}
+  perspective:900px}
+.bg-stage::after{content:'';position:absolute;inset:0;z-index:4;pointer-events:none;
+  background:radial-gradient(ellipse at 50% 50%,transparent 65%,var(--bg) 100%);
+  opacity:.3}
 
-/* 中央圆形主图：严格 1:1 */
-.bg-center{position:absolute;left:50%;top:50%;width:min(34vw,230px);height:min(34vw,230px);
-  margin-left:calc(min(34vw,230px) / -2);margin-top:calc(min(34vw,230px) / -2);
-  transform-style:preserve-3d;animation:centerFloat 18s ease-in-out infinite}
-.bg-core{position:absolute;inset:0;border-radius:50%;overflow:hidden;
-  background:linear-gradient(140deg,#8b96ff,#c58bff 45%,#5b6cf0);
-  box-shadow:0 0 60px -8px rgba(139,150,255,.55),inset 0 0 30px rgba(255,255,255,.25);
-  border:2px solid rgba(255,255,255,.35)}
-.bg-core img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
-  border-radius:50%;display:block}
-.bg-core::after{content:'';position:absolute;inset:0;border-radius:50%;
-  background:linear-gradient(160deg,rgba(255,255,255,.28),transparent 45%);pointer-events:none}
-@keyframes centerFloat{
-  0%,100%{transform:translateY(0) rotateX(2deg) scale(1)}
-  50%{transform:translateY(-14px) rotateX(-2deg) scale(1.035)}
+/* 场景容器：圆与环共用同一浮动变换 ⇒ 相对深度恒定，遮挡分界永远对齐，不会穿模 */
+.bg-scene{position:absolute;inset:0;
+  animation:sceneFloat 18s ease-in-out infinite}
+/* 去掉 scale：scale 会让整棵场景子树每帧重新光栅化（卡顿+撕裂主因），只保留位移 */
+@keyframes sceneFloat{
+  0%,100%{transform:translateY(0)}
+  50%{transform:translateY(-10px)}
 }
 
-/* 3D 圆弧环绕 */
+/* 中央主图：五角星（内接于原圆，外顶点刚好落在圆周上） */
+.bg-center{position:absolute;left:50%;top:50%;width:min(34vw,230px);height:min(34vw,230px);
+  margin-left:calc(min(34vw,230px) / -2);margin-top:calc(min(34vw,230px) / -2);
+  z-index:2;filter:drop-shadow(0 0 22px rgba(139,150,255,.55))}
+/* 标准五角星顶点：外半径 50%，内半径 50%×0.382；clip-path 裁形，box-shadow 会被裁掉故用父级 drop-shadow */
+.bg-core{position:absolute;inset:0;
+  clip-path:polygon(50% 0%,61.23% 34.55%,97.55% 34.55%,68.16% 55.90%,79.39% 90.45%,
+    50% 69.10%,20.61% 90.45%,31.84% 55.90%,2.45% 34.55%,38.77% 34.55%);
+  background:linear-gradient(140deg,#8b96ff,#c58bff 45%,#5b6cf0)}
+.bg-core img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.bg-core::after{content:'';position:absolute;inset:0;
+  background:linear-gradient(160deg,rgba(255,255,255,.28),transparent 45%);pointer-events:none}
+/* centerFloat 已移除：中央圆保持静止，由 .bg-scene 统一浮动 */
+
+/* 3D 圆弧环绕：前层 orbit 在星星之上、后层在星星之下，形成穿插。
+   性能优先：旋转走 CSS transform（GPU 合成，零重绘），前后切分用 clip-path（合成器支持好）。
+   不用 SMIL/SVG mask —— 实测其每帧在 CPU 重绘整块 SVG，手机上是最卡的方案。 */
 .bg-orbit{position:absolute;left:50%;top:50%;width:min(52vw,360px);height:min(52vw,360px);
   margin-left:calc(min(52vw,360px) / -2);margin-top:calc(min(52vw,360px) / -2);
-  transform-style:preserve-3d;animation:orbitSpin 26s linear infinite}
-.bg-ring{position:absolute;inset:0;border-radius:50%;border:2px solid transparent;
-  box-shadow:0 0 18px -6px currentColor}
-.bg-ring.r1{border-top-color:rgba(139,150,255,.85);border-right-color:rgba(139,150,255,.28);
-  color:#8b96ff;transform:rotateX(68deg) rotateZ(12deg);animation:ringWobble1 14s ease-in-out infinite}
-.bg-ring.r2{border-bottom-color:rgba(197,139,255,.8);border-left-color:rgba(197,139,255,.25);
-  color:#c58bff;transform:rotateX(-62deg) rotateY(28deg);animation:ringWobble2 19s ease-in-out infinite}
-.bg-ring.r3{border-left-color:rgba(91,207,230,.7);border-top-color:rgba(91,207,230,.2);
-  color:#5bcfe6;transform:rotateY(72deg) rotateZ(-18deg);animation:ringWobble3 22s ease-in-out infinite}
-.bg-orbit::before,.bg-orbit::after{content:'';position:absolute;border-radius:50%;
-  background:currentColor;box-shadow:0 0 14px 3px currentColor}
-.bg-orbit::before{width:8px;height:8px;left:8%;top:22%;color:#a3abff;
-  transform:translateZ(28px)}
-.bg-orbit::after{width:6px;height:6px;right:10%;bottom:18%;color:#e0a3ff;
-  transform:translateZ(-22px)}
-@keyframes orbitSpin{from{transform:rotateY(0) rotateZ(0)}to{transform:rotateY(360deg) rotateZ(360deg)}}
-@keyframes ringWobble1{0%,100%{transform:rotateX(68deg) rotateZ(12deg)}
-  50%{transform:rotateX(76deg) rotateZ(-24deg)}}
-@keyframes ringWobble2{0%,100%{transform:rotateX(-62deg) rotateY(28deg)}
-  50%{transform:rotateX(-48deg) rotateY(-16deg)}}
-@keyframes ringWobble3{0%,100%{transform:rotateY(72deg) rotateZ(-18deg)}
-  50%{transform:rotateY(58deg) rotateZ(28deg)}}
+  perspective:900px}
+.bg-orbit.back{z-index:1}
+.bg-orbit.front{z-index:3}
+/* 切分层：静态，只负责裁出近半/远半；clip-path 由合成器处理，不触发重绘 */
+.bg-ring{position:absolute;inset:0;border-radius:50%}
+/* 旋转层：仅 transform 动画，will-change 提升为独立合成层 */
+.bg-spin{position:absolute;inset:0;
+  animation:ringArcSpin var(--dur,5.5s) linear 0s infinite var(--dir,normal);
+  will-change:transform}
+.bg-ring svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.bg-ring svg circle{fill:none;stroke:var(--arc);stroke-width:2.6;
+  stroke-linecap:round;stroke-dasharray:58 290}
 
-/* 随机漂移 / 放大缩小的模糊光晕 */
-.bg-glow{position:absolute;border-radius:50%;filter:blur(70px);opacity:.34;
-  background:radial-gradient(circle at 40% 40%,var(--gc1),var(--gc2) 60%,transparent 72%);
-  will-change:transform,opacity}
+/* 五根弧：3D 倾斜 + 颜色 + 周期；front/back 用互补 clip-path 切出近半/远半 */
+.bg-ring.r1{transform:rotateX(68deg);--arc:rgba(139,150,255,.85);--dur:5.5s}
+.bg-ring.r1.front{clip-path:inset(46% 0 0 0)}
+.bg-ring.r1.back{clip-path:inset(0 0 46% 0)}
+
+.bg-ring.r2{transform:rotateX(-62deg) rotateY(28deg);--arc:rgba(197,139,255,.8);--dur:7.5s;--dir:reverse}
+.bg-ring.r2.front{clip-path:polygon(0 45%,100% 55%,100% 100%,0 100%)}
+.bg-ring.r2.back{clip-path:polygon(0 0,100% 0,100% 55%,0 45%)}
+
+.bg-ring.r3{transform:rotateY(72deg);--arc:rgba(91,207,230,.7);--dur:8.5s}
+.bg-ring.r3.front{clip-path:inset(0 46% 0 0)}
+.bg-ring.r3.back{clip-path:inset(0 0 0 46%)}
+
+.bg-ring.r4{transform:rotateX(-55deg);--arc:rgba(255,160,122,.8);--dur:6.5s}
+.bg-ring.r4.front{clip-path:inset(0 0 46% 0)}
+.bg-ring.r4.back{clip-path:inset(46% 0 0 0)}
+
+.bg-ring.r5{transform:rotateY(-68deg);--arc:rgba(255,122,198,.75);--dur:9.5s;--dir:reverse}
+.bg-ring.r5.front{clip-path:inset(0 0 0 46%)}
+.bg-ring.r5.back{clip-path:inset(0 46% 0 0)}
+
+/* 环绕小光点：只挂在前层，随环绕一起转动 */
+.bg-orbit.front::before,.bg-orbit.front::after{content:'';position:absolute;border-radius:50%;
+  background:currentColor;box-shadow:0 0 14px 3px currentColor}
+.bg-orbit.front::before{width:8px;height:8px;left:8%;top:22%;color:#a3abff}
+.bg-orbit.front::after{width:6px;height:6px;right:10%;bottom:18%;color:#e0a3ff}
+
+/* 圆弧在环平面内自转（只转内层，不影响 3D 倾斜与前后切分） */
+@keyframes ringArcSpin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+/* orbitSpin 已移除：整体自转会让前后切分线偏离圆心，导致圆弧穿模 */
+
+/* 随机漂移的柔光：用预模糊的 radial-gradient 代替 filter:blur（blur 每帧重采样，手机上极耗） */
+.bg-glow{position:absolute;border-radius:50%;opacity:.34;
+  background:radial-gradient(circle at 50% 50%,var(--gc1) 0%,var(--gc2) 32%,transparent 68%);
+  will-change:transform}
 html[data-theme="dark"] .bg-glow{opacity:.46}
 .g1{width:320px;height:320px;left:8%;top:12%;--gc1:#8b96ff;--gc2:#5b6cf0;
   animation:drift1 21s ease-in-out infinite}
@@ -497,32 +539,54 @@ html[data-theme="dark"] .bg-glow{opacity:.46}
   animation:drift1 25s ease-in-out infinite -9s}
 .g5{width:200px;height:200px;left:46%;top:6%;--gc1:#a3ffd0;--gc2:#12a06a;
   animation:drift2 29s ease-in-out infinite -17s}
+/* 光晕只做平移+淡入淡出：blur 层一旦 scale，每帧都要重新采样模糊，是掉帧大头 */
 @keyframes drift1{
-  0%{transform:translate(0,0) scale(.8);opacity:.2}
-  25%{transform:translate(70px,40px) scale(1.35);opacity:.45}
-  55%{transform:translate(-30px,95px) scale(.95);opacity:.3}
-  80%{transform:translate(45px,-25px) scale(1.2);opacity:.42}
-  100%{transform:translate(0,0) scale(.8);opacity:.2}
+  0%{transform:translate(0,0);opacity:.2}
+  25%{transform:translate(70px,40px);opacity:.45}
+  55%{transform:translate(-30px,95px);opacity:.3}
+  80%{transform:translate(45px,-25px);opacity:.42}
+  100%{transform:translate(0,0);opacity:.2}
 }
 @keyframes drift2{
-  0%{transform:translate(0,0) scale(1.2);opacity:.4}
-  30%{transform:translate(-80px,55px) scale(.7);opacity:.18}
-  60%{transform:translate(35px,-70px) scale(1.4);opacity:.48}
-  85%{transform:translate(60px,30px) scale(1);opacity:.32}
-  100%{transform:translate(0,0) scale(1.2);opacity:.4}
+  0%{transform:translate(0,0);opacity:.4}
+  30%{transform:translate(-80px,55px);opacity:.18}
+  60%{transform:translate(35px,-70px);opacity:.48}
+  85%{transform:translate(60px,30px);opacity:.32}
+  100%{transform:translate(0,0);opacity:.4}
 }
 @keyframes drift3{
-  0%{transform:translate(0,0) scale(.9);opacity:.28}
-  35%{transform:translate(90px,-60px) scale(1.3);opacity:.46}
-  65%{transform:translate(-60px,20px) scale(.65);opacity:.16}
-  90%{transform:translate(20px,70px) scale(1.15);opacity:.38}
-  100%{transform:translate(0,0) scale(.9);opacity:.28}
+  0%{transform:translate(0,0);opacity:.28}
+  35%{transform:translate(90px,-60px);opacity:.46}
+  65%{transform:translate(-60px,20px);opacity:.16}
+  90%{transform:translate(20px,70px);opacity:.38}
+  100%{transform:translate(0,0);opacity:.28}
 }
 @media(max-width:640px){
   .bg-center{width:150px;height:150px;margin-left:-75px;margin-top:-75px}
   .bg-orbit{width:250px;height:250px;margin-left:-125px;margin-top:-125px}
-  .bg-glow{filter:blur(52px)}
+  .bg-glow{opacity:.3}
 }
+
+/* ===== 背景预览模式：只显示背景，隐藏所有前景内容 ===== */
+body.preview-mode{overflow:hidden}
+body.preview-mode .topbar,
+body.preview-mode .wrap,
+body.preview-mode .drawer-mask,
+body.preview-mode .drawer,
+body.preview-mode .mask,
+body.preview-mode .toast-wrap,
+body.preview-mode .top-progress,
+body.preview-mode .lightbox{display:none!important}
+body.preview-mode .bg-stage{z-index:0}
+/* 预览时去掉背景的暗角遮罩，让背景完整铺满 */
+body.preview-mode .bg-stage::after{display:none}
+/* 右下角悬浮退出按钮 */
+.preview-exit{position:fixed;right:18px;bottom:18px;z-index:200;display:none;
+  padding:10px 16px;border:1px solid rgba(255,255,255,.25);border-radius:12px;
+  background:rgba(20,22,32,.72);color:#fff;font-size:13px;font-weight:600;
+  cursor:pointer;box-shadow:0 8px 24px -8px rgba(0,0,0,.5)}
+.preview-exit:hover{background:rgba(20,22,32,.8)}
+body.preview-mode .preview-exit{display:block}
 
 /* 分享按钮 */
 .share-btn{transition:background-color var(--dur) var(--ease),transform var(--dur) var(--ease)}
@@ -674,8 +738,13 @@ html[data-theme="dark"] .bg-glow{opacity:.46}
   <div class="bg-glow g1"></div><div class="bg-glow g2"></div>
   <div class="bg-glow g3"></div><div class="bg-glow g4"></div>
   <div class="bg-glow g5"></div>
-  <div class="bg-orbit"><span class="bg-ring r1"></span><span class="bg-ring r2"></span><span class="bg-ring r3"></span></div>
+  <div class="bg-scene">
+  <!-- 后半球：位于中央圆形之后 -->
+  <div class="bg-orbit back" aria-hidden="true"><span class="bg-ring r1 back"><div class="bg-spin"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="49" pathLength="348"/></svg></div></span><span class="bg-ring r2 back"><div class="bg-spin"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="49" pathLength="348"/></svg></div></span><span class="bg-ring r3 back"><div class="bg-spin"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="49" pathLength="348"/></svg></div></span><span class="bg-ring r4 back"><div class="bg-spin"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="49" pathLength="348"/></svg></div></span><span class="bg-ring r5 back"><div class="bg-spin"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="49" pathLength="348"/></svg></div></span></div>
   <div class="bg-center"><div class="bg-core"><img src="https://b.yenb.cc.cd/xfan.jpg" alt="" onerror="this.remove()"></div></div>
+  <!-- 前半球：位于中央圆形之前，形成绕到圆前的立体穿插 -->
+  <div class="bg-orbit front" aria-hidden="true"><span class="bg-ring r1 front"><div class="bg-spin"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="49" pathLength="348"/></svg></div></span><span class="bg-ring r2 front"><div class="bg-spin"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="49" pathLength="348"/></svg></div></span><span class="bg-ring r3 front"><div class="bg-spin"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="49" pathLength="348"/></svg></div></span><span class="bg-ring r4 front"><div class="bg-spin"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="49" pathLength="348"/></svg></div></span><span class="bg-ring r5 front"><div class="bg-spin"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="49" pathLength="348"/></svg></div></span></div>
+  </div>
 </div>
 
 <div class="topbar">
@@ -684,12 +753,14 @@ html[data-theme="dark"] .bg-glow{opacity:.46}
   </button>
   <div class="brand" id="brand">不知名社区</div>
   <div class="top-actions">
+    <button class="btn ghost sm" id="fullscreenBtn" title="背景预览（只显示背景）">⛶</button>
     <button class="btn ghost sm" id="themeBtn" title="切换亮暗色">◐</button>
     <button class="btn primary sm" id="loginBtn">登录</button>
     <button class="avatar" id="meBtn" title="个人中心" style="display:none">?</button>
   </div>
 </div>
 
+<button class="preview-exit" id="previewExit" title="退出预览（也可按 Esc）">✕ 退出预览</button>
 <div class="drawer-mask" id="drawerMask"></div>
 <aside class="drawer" id="drawer">
   <div class="dr-head"><div class="t" id="drTitle">不知名社区</div><div class="s" id="drSub">欢迎来到这里</div></div>
@@ -1913,7 +1984,7 @@ async function viewCommunity(){
   $('#app').innerHTML = `
     <div class="page-head"><h1>社区</h1><span class="sub">每页 ${(state.boot&&state.boot.pageSize)||20} 条 · 按最新发布排序</span><span class="spacer"></span>
       <button class="btn primary sm" id="toNew">${ICON.plus} 发帖</button></div>
-    <div class="card" style="padding:10px 12px;display:flex;gap:8px;margin-bottom:14px">
+    <div class="card search-card" style="padding:10px 12px;display:flex;gap:8px;margin-bottom:14px">
       <input class="input" id="searchQ" placeholder="搜索帖子标题或内容…" value="${esc(state.q)}">
       <button class="btn sm" id="searchBtn">搜索</button>
       ${state.q ? '<button class="btn ghost sm" id="clearQ">清除</button>' : ''}
@@ -2642,6 +2713,15 @@ $('#themeBtn').onclick = () => {
   document.documentElement.setAttribute('data-theme', cur);
   try { localStorage.setItem('bzm_theme', cur); } catch (_) {}
 };
+/* 背景预览：只显示背景动画，隐藏所有前景内容；再点按钮 / Esc / 退出按钮均可关闭 */
+function setPreview(on){
+  document.body.classList.toggle('preview-mode', on);
+  const b = $('#fullscreenBtn');
+  if (b) { b.textContent = on ? '✕' : '⛶'; b.title = on ? '退出背景预览' : '背景预览（只显示背景）'; }
+}
+$('#fullscreenBtn').onclick = () => setPreview(!document.body.classList.contains('preview-mode'));
+$('#previewExit').onclick = () => setPreview(false);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('preview-mode')) setPreview(false); });
 window.addEventListener('hashchange', renderRoute);
 window.addEventListener('error', e => { if (e.message) console.error('[ui]', e.message); });
 
