@@ -8,7 +8,7 @@ import HTML from './index.html';
 /* ---------------- 构建标记 ----------------
    每次交付会改这一行。访问 /api/health 或 /api/diag 看 build 字段，
    就能立刻确认浏览器打到的是不是这一版，排除「改了没部署生效」。   */
-const BUILD_TAG = 'bzm-20261129-v13-captcha-gate';
+const BUILD_TAG = 'bzm-20261201-v14-points-checkin';
 let lastError = null;   // 同一 isolate 内记录最近一次 500，供 /api/diag 读取
 
 function redact(s) {
@@ -34,6 +34,12 @@ const cfg = (env) => ({
   brevoLogin:     env.BREVO_LOGIN_EMAIL || '',
   brevoFrom:      env.BREVO_FROM_EMAIL || '',
   brevoName:      env.BREVO_FROM_NAME || '不知名社区',
+  // 域名白名单（HOST_CHECK=off 可临时关闭，默认开启）
+  hostCheck:      env.HOST_CHECK !== 'off',
+  allowedHosts:   (env.ALLOWED_HOSTS || 'comm.ffurry.cc.cd').split(',').map(s => s.trim().toLowerCase()).filter(Boolean),
+  // 签到奖励积分区间（含）
+  checkinMin:     clamp(parseInt(env.CHECKIN_MIN || '450', 10), 1, 100000),
+  checkinMax:     clamp(parseInt(env.CHECKIN_MAX || '500', 10), 1, 100000),
   b2KeyId:        env.B2_KEY_ID || '',
   b2AppKey:       env.B2_APP_KEY || '',
   b2Bucket:       env.B2_BUCKET || '',
@@ -48,6 +54,11 @@ const cfg = (env) => ({
 const clamp = (n, lo, hi) => Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : lo;
 const now = () => Math.floor(Date.now() / 1000);
 const uid = () => crypto.randomUUID();
+// 北京时间（UTC+8）的日期串，签到判定「今天」用它，避免 UTC 零点跳过一天
+const cnDate = () => {
+  const d = new Date(Date.now() + 8 * 3600 * 1000);
+  return d.toISOString().slice(0, 10);
+};
 
 /* ---------------- 响应 / 错误 ---------------- */
 function json(data, status = 200, extra = {}) {
@@ -336,6 +347,7 @@ function publicUser(u) {
     id: u.id, email: u.email, username: u.username,
     displayName: u.display_name || u.username, bio: u.bio || '', avatar: u.avatar || '',
     role: u.role, createdAt: u.created_at, lastLoginAt: u.last_login_at,
+    points: Number(u.points || 0), lastCheckin: u.last_checkin || null,
     hasPassword: !!u.password_hash && !u.prism_sub,
   };
 }
@@ -838,7 +850,30 @@ async function handleApi(request, env, c, path, me) {
     return ok({ me: publicUser(u), stats: {
       posts: Number(stats?.posts || 0), comments: Number(stats?.comments || 0),
       likes: Number(stats?.likes || 0), mods: Number(stats?.mods || 0),
+      points: Number(u.points || 0),
     } });
+  }
+  // 每日签到：北京时间（UTC+8）判定「今天」，每天一次，随机积分
+  if (path === '/api/checkin' && method === 'POST') {
+    const u = await requireUser(request, env);
+    const date = cnDate();
+    await rateLimit(env, `checkin:${u.id}:${date}`, 86400 * 2);
+    if ((u.last_checkin || '') === date) throw new ApiError('今天已经签到过了，明天再来吧', 409, 'already_checkin');
+    const lo = Math.min(c.checkinMin, c.checkinMax), hi = Math.max(c.checkinMin, c.checkinMax);
+    const gain = lo + Math.floor(Math.random() * (hi - lo + 1));
+    await env.DB.prepare('UPDATE users SET points=COALESCE(points,0)+?, last_checkin=? WHERE id=?')
+      .bind(gain, date, u.id).run();
+    const fresh = await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(u.id).first();
+    return ok({ points: Number(fresh.points || 0), gained: gain, date, lastCheckin: date });
+  }
+  // 查询积分 / 签到状态（GET，供前端渲染按钮状态）
+  if (path === '/api/me/points' && method === 'GET') {
+    const u = await requireUser(request, env);
+    const date = cnDate();
+    return ok({
+      points: Number(u.points || 0), checkedToday: (u.last_checkin || '') === date, date,
+      min: Math.min(c.checkinMin, c.checkinMax), max: Math.max(c.checkinMin, c.checkinMax),
+    });
   }
   if (path === '/api/me/update' && method === 'POST') {
     const u = await requireUser(request, env);
@@ -1021,6 +1056,9 @@ async function handleApi(request, env, c, path, me) {
     if (dup) throw new ApiError('你已经举报过这个内容了', 409, 'already_reported');
     await env.DB.prepare(`INSERT INTO reports (id,target_type,target_id,reporter_id,reason,detail,status,created_at)
       VALUES (?,?,?,?,?,?,'open',?)`).bind(uid(), type, id, u.id, reason, detail, now()).run();
+    if (type === 'post') {
+      await env.DB.prepare('UPDATE posts SET report_count=COALESCE(report_count,0)+1 WHERE id=?').bind(id).run();
+    }
     return ok({ reported: true });
   }
 
@@ -1204,6 +1242,14 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/$/, '') || '/';
 
+    // 域名白名单：只允许 comm.ffurry.cc.cd（本地 wrangler dev 的 localhost / 127.0.0.1 自动放行）
+    if (c.hostCheck) {
+      const host = (url.hostname || '').toLowerCase();
+      const isLocal = host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host.endsWith('.localhost');
+      if (!isLocal && !c.allowedHosts.includes(host)) {
+        return fail(`域名未授权：${escapeHtml(url.hostname)}`, 403, 'host_not_allowed');
+      }
+    }
     // 写操作做同源校验（CSRF），同源 SPA 之外不允许
     if (['POST', 'PUT', 'DELETE', 'PATCH'].includes(request.method)) {
       const origin = request.headers.get('Origin');

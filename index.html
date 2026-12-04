@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>不知名社区</title>
+<title>xfan 社区</title>
 <style>
 :root{
   --primary:#5b6cf0;--primary-h:#4655d8;--primary-soft:#eef0ff;
@@ -751,7 +751,7 @@ body.preview-mode .preview-exit{display:block}
   <button class="hamb" id="hamb" aria-label="打开菜单">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
   </button>
-  <div class="brand" id="brand">不知名社区</div>
+  <div class="brand" id="brand">xfan 社区</div>
   <div class="top-actions">
     <button class="btn ghost sm" id="fullscreenBtn" title="背景预览（只显示背景）">⛶</button>
     <button class="btn ghost sm" id="themeBtn" title="切换亮暗色">◐</button>
@@ -763,9 +763,9 @@ body.preview-mode .preview-exit{display:block}
 <button class="preview-exit" id="previewExit" title="退出预览（也可按 Esc）">✕ 退出预览</button>
 <div class="drawer-mask" id="drawerMask"></div>
 <aside class="drawer" id="drawer">
-  <div class="dr-head"><div class="t" id="drTitle">不知名社区</div><div class="s" id="drSub">欢迎来到这里</div></div>
+  <div class="dr-head"><div class="t" id="drTitle">xfan 社区</div><div class="s" id="drSub">欢迎来到这里</div></div>
   <nav class="dr-nav" id="drNav"></nav>
-  <div class="dr-foot"><span id="drFoot">© 不知名社区</span></div>
+  <div class="dr-foot"><span id="drFoot">© xfan 社区</span></div>
 </aside>
 
 <main class="wrap" id="app"><div class="loading-box"><div class="spinner big"></div><div class="lt">正在加载社区…</div><div class="skeleton sk1"></div><div class="skeleton sk2"></div></div></main>
@@ -1499,16 +1499,16 @@ function setTopAvatar(u){
 function openDrawer(){ renderDrawer(); $('#drawer').classList.add('on'); $('#drawerMask').classList.add('on'); }
 function closeDrawer(){ $('#drawer').classList.remove('on'); $('#drawerMask').classList.remove('on'); }
 function updateTop(){
-  $('#brand').textContent = (state.boot && state.boot.siteName) || '不知名社区';
-  document.title = (state.boot && state.boot.siteName) || '不知名社区';
+  const site = (state.boot && state.boot.siteName) || 'xfan 社区';
+  $('#brand').textContent = site;
+  document.title = site;
   const has = !!state.me;
   $('#loginBtn').style.display = has ? 'none' : '';
   $('#meBtn').style.display = has ? '' : 'none';
   if (has) setTopAvatar(state.me);
   $('#drSub').textContent = has ? ('你好，' + (state.me.displayName || state.me.username)) : '登录后可发帖、评论和点赞';
-  $('#drFoot').textContent = '© ' + ((state.boot && state.boot.siteName) || '不知名社区')
-    + (state.build ? ' · ' + state.build : '');
-  $('#drTitle').textContent = (state.boot && state.boot.siteName) || '不知名社区';
+  $('#drFoot').textContent = '© ' + site + (state.build ? ' · ' + state.build : '');
+  $('#drTitle').textContent = site;
 }
 
 /* ---------------- 模态框 ---------------- */
@@ -2536,6 +2536,9 @@ async function viewMe(){
             <button class="btn sm" id="pickAvatar">上传</button></div>
           <div class="hint" style="margin-top:5px">也可直接粘贴图片链接。</div></div>
         <button class="btn primary" id="saveProfile">保存资料</button></div>
+      <div class="section" style="border-top:1px solid var(--line);padding-top:14px"><h3>每日签到</h3>
+        <div class="hint" id="ptHint" style="margin-bottom:8px">加载中…</div>
+        <button class="btn primary" id="checkinBtn" disabled>签到领积分</button></div>
       ${u.hasPassword ? `<div class="section"><h3>修改密码</h3>
         <div class="row2"><div class="field"><label>原密码</label><input class="input" type="password" id="oldPw"></div>
           <div class="field"><label>新密码（8 位以上）</label><input class="input" type="password" id="newPw"></div></div>
@@ -2548,6 +2551,32 @@ async function viewMe(){
       <div class="hint" style="margin-bottom:10px">这里可以直接修改已发布的帖子与模组信息。</div>
       <div id="mineBox">${loadingHtml('加载中…')}</div></div>`;
   renderMine();
+  // 每日签到：加载积分状态并绑定点击
+  (async () => {
+    const hint = $('#ptHint'), btn = $('#checkinBtn');
+    if (!hint || !btn) return;
+    let st;
+    try { st = await api('/api/me/points'); }
+    catch (e) { hint.textContent = '积分加载失败：' + e.message; return; }
+    hint.textContent = `当前积分 ${st.points} 分` + (st.checkedToday ? ' · 今日已签到' : ` · 今日签到可得 ${st.min}~${st.max} 分`);
+    if (st.checkedToday) { btn.textContent = '今日已签到'; btn.disabled = true; }
+    else {
+      btn.disabled = false;
+      btn.onclick = async () => {
+        btn.disabled = true;
+        try {
+          const r = await api('/api/checkin', { method: 'POST' });
+          hint.textContent = `当前积分 ${r.points} 分 · 今日已签到`;
+          btn.textContent = '今日已签到';
+          toast(`签到成功，获得 ${r.gained} 积分！`, 'ok');
+        } catch (e) {
+          btn.disabled = false;
+          toast(e.message, 'err');
+          if (e.code === 'already_checkin') { btn.textContent = '今日已签到'; btn.disabled = true; }
+        }
+      };
+    }
+  })();
   $('#pickAvatar').onclick = () => pickImages('avatar');
   $('#saveProfile').onclick = async () => {
     try {
@@ -2653,7 +2682,7 @@ function renderAuthBody(){
     try {
       const d = await api(path, { method:'POST', body });
       if (authTab === 'reset') { toast('密码已重置，请重新登录', 'ok'); authTab = 'login'; viewLogin(); return; }
-      state.me = d.me; updateTop(); toast('欢迎来到不知名社区', 'ok'); go('#/community');
+      state.me = d.me; updateTop(); toast('欢迎来到 xfan 社区', 'ok'); go('#/community');
     } catch (e) { toast(e.message, 'err'); $('#aSubmit').disabled = false; }
   };
 }
