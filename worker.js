@@ -436,7 +436,8 @@ async function prismCallback(request, env, c) {
     return new Response(null, { status: 302, headers: h });
   } catch (err) {
     console.error('[prism]', err.message);
-    return go('err=oauth_failed');
+    lastError = `prism:${url.pathname} | ${String(err?.message || err)}`;
+    return go('err=oauth_failed&detail=' + encodeURIComponent(String(err?.message || err).slice(0, 120)));
   }
 }
 

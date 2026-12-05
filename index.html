@@ -1278,7 +1278,7 @@ function toast(msg, type, opts){
       el.style.opacity = '0'; el.style.transform = 'translateY(-8px)';
       setTimeout(() => el.remove(), 540);
       closed = true;
-    }, delay == null ? 2600 : delay);
+    }, delay == null ? (opts.duration || 2600) : delay);
   };
   const h = {
     el,
@@ -2769,8 +2769,13 @@ window.addEventListener('error', e => { if (e.message) console.error('[ui]', e.m
     return;
   }
   updateTop();
-  const err = new URLSearchParams(location.search).get('err');
-  if (err) toast('授权失败：' + err, 'err');
+  // 授权回调的 err 放在 hash 查询里（#/login?err=...），需从 hash 解析
+  const hq = new URLSearchParams((location.hash.split('?')[1] || ''));
+  const hashErr = hq.get('err'), hashDetail = hq.get('detail');
+  if (hashErr) {
+    toast('授权失败：' + hashErr + (hashDetail ? `（${hashDetail}）` : ''), 'err', { duration: 8000 });
+    history.replaceState(null, '', '#/login');
+  }
   renderRoute();
 })();
 
