@@ -8,7 +8,7 @@ import HTML from './index.html';
 /* ---------------- 构建标记 ----------------
    每次交付会改这一行。访问 /api/health 或 /api/diag 看 build 字段，
    就能立刻确认浏览器打到的是不是这一版，排除「改了没部署生效」。   */
-const BUILD_TAG = 'bzm-20261205-v15-prism-redirect-fix';
+const BUILD_TAG = 'bzm-20261205-v16-prism-fallback';
 let lastError = null;   // 同一 isolate 内记录最近一次 500，供 /api/diag 读取
 
 function redact(s) {
@@ -399,42 +399,66 @@ async function prismCallback(request, env, c) {
       client_id: c.prismId, client_secret: c.prismSecret,
       code_verifier: verifier,
     });
-    // 发一次 token 请求：显式 Accept:json + 不自动跟随重定向（防 token→token 死循环）
-    const tokenReq = (target) => fetch(target, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Accept': 'application/json' },
-      body: form,
-      redirect: 'manual',
-    });
-    let tr = await tokenReq(`${c.prismBase}/api/oauth/token`);
-    // 兼容单次规范化跳转（如 /api/oauth/token → /oauth/token）：仅同源、仅重试一次
-    if (tr.status >= 300 && tr.status < 400) {
-      const loc = tr.headers.get('Location') || '';
-      let next = '';
-      try { next = new URL(loc, `${c.prismBase}/api/oauth/token`).toString(); } catch (_) {}
-      const sameHost = next && new URL(next).host === new URL(c.prismBase).host;
-      if (sameHost && next !== `${c.prismBase}/api/oauth/token`) {
-        tr = await tokenReq(next);
+    // Prism 站点边缘会把 Worker 子请求的 POST 301 回自身（HTTPS 误判），
+    // 用「多候选 + 显式 https 头」逐个尝试，redirect:manual 杜绝无限跳转。
+    const base = { 'Content-Type': 'application/x-www-form-urlencoded', 'Accept': 'application/json' };
+    const httpsHdr = { 'X-Forwarded-Proto': 'https', 'X-Forwarded-Ssl': 'on' };
+    const ts = String(now());
+    const tokenAttempts = [
+      { u: '/api/oauth/token', h: base },
+      { u: '/api/oauth/token', h: Object.assign({}, base, httpsHdr) },
+      { u: '/api/oauth/token?ts=' + ts, h: base },
+      { u: '/api/oauth/token?ts=' + ts, h: Object.assign({}, base, httpsHdr) },
+      { u: '/oauth/token', h: base },
+      { u: '/oauth/token', h: Object.assign({}, base, httpsHdr) },
+    ];
+    const tlog = [];
+    let td = null;
+    for (const a of tokenAttempts) {
+      let r;
+      try {
+        r = await fetch(c.prismBase + a.u, { method: 'POST', headers: a.h, body: form, redirect: 'manual' });
+      } catch (e) { tlog.push(a.u + ':异常'); continue; }
+      if (r.status >= 300 && r.status < 400) {
+        tlog.push(a.u + ':' + r.status + '→' + (r.headers.get('Location') || '').slice(0, 50));
+        continue;
       }
-      if (tr.status >= 300 && tr.status < 400) {
-        throw new Error('token 被重定向(' + tr.status + ') → ' + (tr.headers.get('Location') || '无 Location'));
+      if (!r.ok) {
+        let em = ''; try { em = await r.text(); } catch (_) {}
+        tlog.push(a.u + ':' + r.status + (em ? ' ' + em.slice(0, 60) : ''));
+        // 业务类错误（密钥错/授权码无效）换地址也没用，直接失败
+        if (/invalid_client|invalid_grant|unsupported_grant_type|invalid_request/.test(em)) {
+          throw new Error('token ' + r.status + ' ' + em.slice(0, 160));
+        }
+        continue;
       }
+      try { td = await r.json(); } catch { tlog.push(a.u + ':非 JSON'); continue; }
+      break;
     }
-    if (!tr.ok) {
-      let em = '';
-      try { em = await tr.text(); } catch (_) {}
-      throw new Error('token ' + tr.status + (em ? ' ' + em.slice(0, 160) : ''));
+    if (!td || !td.access_token) {
+      throw new Error('token 获取失败（试过 ' + tokenAttempts.length + ' 种）：' + tlog.join(' | ').slice(0, 320));
     }
-    const td = await tr.json();
-    const ur = await fetch(`${c.prismBase}/api/oauth/userinfo`, {
-      headers: { Authorization: `Bearer ${td.access_token}`, 'Accept': 'application/json' },
-      redirect: 'manual',
-    });
-    if (ur.status >= 300 && ur.status < 400) {
-      throw new Error('userinfo 被重定向(' + ur.status + ') → ' + (ur.headers.get('Location') || '无 Location'));
+
+    // userinfo：同样手动控制重定向，规避同一套边缘规则
+    const uiBase = { 'Authorization': 'Bearer ' + td.access_token, 'Accept': 'application/json' };
+    const uiAttempts = [
+      { u: '/api/oauth/userinfo', h: uiBase },
+      { u: '/api/oauth/userinfo', h: Object.assign({}, uiBase, httpsHdr) },
+      { u: '/api/oauth/userinfo?ts=' + ts, h: Object.assign({}, uiBase, httpsHdr) },
+      { u: '/oauth/userinfo', h: Object.assign({}, uiBase, httpsHdr) },
+    ];
+    const ulog = [];
+    let p = null;
+    for (const a of uiAttempts) {
+      let r;
+      try { r = await fetch(c.prismBase + a.u, { headers: a.h, redirect: 'manual' }); }
+      catch (e) { ulog.push(a.u + ':异常'); continue; }
+      if (r.status >= 300 && r.status < 400) { ulog.push(a.u + ':' + r.status); continue; }
+      if (!r.ok) { ulog.push(a.u + ':' + r.status); continue; }
+      try { p = await r.json(); } catch { ulog.push(a.u + ':非 JSON'); continue; }
+      break;
     }
-    if (!ur.ok) throw new Error('userinfo ' + ur.status);
-    const p = await ur.json();
+    if (!p) throw new Error('userinfo 获取失败（试过 ' + uiAttempts.length + ' 种）：' + ulog.join(' | ').slice(0, 300));
     const email = normEmail(p.email);
     if (!EMAIL_RE.test(email)) throw new Error('no email');
 
