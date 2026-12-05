@@ -8,7 +8,7 @@ import HTML from './index.html';
 /* ---------------- 构建标记 ----------------
    每次交付会改这一行。访问 /api/health 或 /api/diag 看 build 字段，
    就能立刻确认浏览器打到的是不是这一版，排除「改了没部署生效」。   */
-const BUILD_TAG = 'bzm-20261205-v16-prism-fallback';
+const BUILD_TAG = 'bzm-20261205-v17-prism-sb';
 let lastError = null;   // 同一 isolate 内记录最近一次 500，供 /api/diag 读取
 
 function redact(s) {
@@ -399,66 +399,82 @@ async function prismCallback(request, env, c) {
       client_id: c.prismId, client_secret: c.prismSecret,
       code_verifier: verifier,
     });
-    // Prism 站点边缘会把 Worker 子请求的 POST 301 回自身（HTTPS 误判），
-    // 用「多候选 + 显式 https 头」逐个尝试，redirect:manual 杜绝无限跳转。
-    const base = { 'Content-Type': 'application/x-www-form-urlencoded', 'Accept': 'application/json' };
+    // Prism 与本站同属一个 Cloudflare zone：Worker 对它的公网子请求会被边缘
+    // 「Always Use HTTPS」规则误判并 301 回同一 URL，导致 fetch 无限重定向。
+    // 解法：优先用 Service Binding(env.PRISM) 直连 Prism Worker，完全绕开公网边缘；
+    //      未绑定该 binding 时才退回公网多候选重试（并显式声明 https）。
+    const formAcc = { 'Content-Type': 'application/x-www-form-urlencoded', 'Accept': 'application/json' };
     const httpsHdr = { 'X-Forwarded-Proto': 'https', 'X-Forwarded-Ssl': 'on' };
     const ts = String(now());
-    const tokenAttempts = [
-      { u: '/api/oauth/token', h: base },
-      { u: '/api/oauth/token', h: Object.assign({}, base, httpsHdr) },
-      { u: '/api/oauth/token?ts=' + ts, h: base },
-      { u: '/api/oauth/token?ts=' + ts, h: Object.assign({}, base, httpsHdr) },
-      { u: '/oauth/token', h: base },
-      { u: '/oauth/token', h: Object.assign({}, base, httpsHdr) },
+    const useSB = !!(env.PRISM && typeof env.PRISM.fetch === 'function');
+
+    const prismFetch = (p, init) => {
+      const url = c.prismBase + p;
+      if (useSB) {
+        try {
+          // 经 Service Binding 直连时，Prism 仍按对外域名语义处理：显式声明 https 并固定 Host
+          const h = new Headers(init.headers || {});
+          if (!h.has('X-Forwarded-Proto')) h.set('X-Forwarded-Proto', 'https');
+          if (!h.has('X-Forwarded-Ssl')) h.set('X-Forwarded-Ssl', 'on');
+          return env.PRISM.fetch(new Request(url, Object.assign({}, init, { headers: h })));
+        } catch (_) { /* 退回公网 */ }
+      }
+      return fetch(url, init);
+    };
+
+    const tokenPaths = [
+      { p: '/api/oauth/token', h: formAcc },
+      { p: '/api/oauth/token?ts=' + ts, h: formAcc },
+      { p: '/api/oauth/token', h: Object.assign({}, formAcc, httpsHdr) },
+      { p: '/oauth/token', h: Object.assign({}, formAcc, httpsHdr) },
     ];
     const tlog = [];
     let td = null;
-    for (const a of tokenAttempts) {
+    for (const a of tokenPaths) {
       let r;
       try {
-        r = await fetch(c.prismBase + a.u, { method: 'POST', headers: a.h, body: form, redirect: 'manual' });
-      } catch (e) { tlog.push(a.u + ':异常'); continue; }
+        r = await prismFetch(a.p, { method: 'POST', headers: a.h, body: form, redirect: 'manual' });
+      } catch (e) { tlog.push(a.p + ':异常'); continue; }
       if (r.status >= 300 && r.status < 400) {
-        tlog.push(a.u + ':' + r.status + '→' + (r.headers.get('Location') || '').slice(0, 50));
+        tlog.push(a.p + ':' + r.status + '→' + (r.headers.get('Location') || '').slice(0, 40));
         continue;
       }
       if (!r.ok) {
         let em = ''; try { em = await r.text(); } catch (_) {}
-        tlog.push(a.u + ':' + r.status + (em ? ' ' + em.slice(0, 60) : ''));
-        // 业务类错误（密钥错/授权码无效）换地址也没用，直接失败
+        tlog.push(a.p + ':' + r.status + (em ? ' ' + em.slice(0, 50) : ''));
+        // 业务类错误：地址已通，是密钥/授权码本身的问题，换路径也没用
         if (/invalid_client|invalid_grant|unsupported_grant_type|invalid_request/.test(em)) {
-          throw new Error('token ' + r.status + ' ' + em.slice(0, 160));
+          throw new Error('令牌端点拒绝（' + r.status + ' ' + em.slice(0, 120) + '）：请核对 PRISM_CLIENT_ID / PRISM_CLIENT_SECRET 与 Prism 后台是否一致');
         }
         continue;
       }
-      try { td = await r.json(); } catch { tlog.push(a.u + ':非 JSON'); continue; }
+      try { td = await r.json(); } catch { tlog.push(a.p + ':非 JSON'); continue; }
       break;
     }
     if (!td || !td.access_token) {
-      throw new Error('token 获取失败（试过 ' + tokenAttempts.length + ' 种）：' + tlog.join(' | ').slice(0, 320));
+      const hint = useSB ? '' : '（未配置 Service Binding「PRISM」，已走公网且被边缘重定向）';
+      throw new Error('token 获取失败' + hint + '：' + tlog.join(' | ').slice(0, 300));
     }
 
-    // userinfo：同样手动控制重定向，规避同一套边缘规则
+    // userinfo：同样走 prismFetch，规避同一套边缘规则
     const uiBase = { 'Authorization': 'Bearer ' + td.access_token, 'Accept': 'application/json' };
-    const uiAttempts = [
-      { u: '/api/oauth/userinfo', h: uiBase },
-      { u: '/api/oauth/userinfo', h: Object.assign({}, uiBase, httpsHdr) },
-      { u: '/api/oauth/userinfo?ts=' + ts, h: Object.assign({}, uiBase, httpsHdr) },
-      { u: '/oauth/userinfo', h: Object.assign({}, uiBase, httpsHdr) },
+    const uiPaths = [
+      { p: '/api/oauth/userinfo', h: uiBase },
+      { p: '/api/oauth/userinfo?ts=' + ts, h: Object.assign({}, uiBase, httpsHdr) },
+      { p: '/oauth/userinfo', h: Object.assign({}, uiBase, httpsHdr) },
     ];
     const ulog = [];
     let p = null;
-    for (const a of uiAttempts) {
+    for (const a of uiPaths) {
       let r;
-      try { r = await fetch(c.prismBase + a.u, { headers: a.h, redirect: 'manual' }); }
-      catch (e) { ulog.push(a.u + ':异常'); continue; }
-      if (r.status >= 300 && r.status < 400) { ulog.push(a.u + ':' + r.status); continue; }
-      if (!r.ok) { ulog.push(a.u + ':' + r.status); continue; }
-      try { p = await r.json(); } catch { ulog.push(a.u + ':非 JSON'); continue; }
+      try { r = await prismFetch(a.p, { headers: a.h, redirect: 'manual' }); }
+      catch (e) { ulog.push(a.p + ':异常'); continue; }
+      if (r.status >= 300 && r.status < 400) { ulog.push(a.p + ':' + r.status); continue; }
+      if (!r.ok) { ulog.push(a.p + ':' + r.status); continue; }
+      try { p = await r.json(); } catch { ulog.push(a.p + ':非 JSON'); continue; }
       break;
     }
-    if (!p) throw new Error('userinfo 获取失败（试过 ' + uiAttempts.length + ' 种）：' + ulog.join(' | ').slice(0, 300));
+    if (!p) throw new Error('userinfo 获取失败：' + ulog.join(' | ').slice(0, 300));
     const email = normEmail(p.email);
     if (!EMAIL_RE.test(email)) throw new Error('no email');
 
@@ -676,6 +692,7 @@ async function handleApi(request, env, c, path, me) {
       checks: {
         d1: !!env.DB, kv: !!env.KV,
         prism: !!(c.prismId && c.prismSecret && c.prismRedirect),
+        prismService: !!(env.PRISM && typeof env.PRISM.fetch === 'function'),
         brevo: !!(c.brevoKey && c.brevoFrom),
         b2: !!(c.b2KeyId && c.b2AppKey && c.b2Bucket),
         modSchema: schema ? schema.ready : false,
@@ -698,7 +715,7 @@ async function handleApi(request, env, c, path, me) {
       try { const v = await fn(); out.steps.push({ name, ok: true, value: v === undefined ? null : v }); }
       catch (e) { out.steps.push({ name, ok: false, error: redact(String(e?.message || e)) }); }
     };
-    out.bindings = { d1: !!env.DB, kv: !!env.KV };
+    out.bindings = { d1: !!env.DB, kv: !!env.KV, prismService: !!(env.PRISM && typeof env.PRISM.fetch === 'function') };
     out.secrets = {
       prismId: !!c.prismId, prismSecret: !!c.prismSecret, prismRedirect: !!c.prismRedirect,
       brevoKey: !!c.brevoKey, brevoFrom: !!c.brevoFrom,

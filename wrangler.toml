@@ -24,6 +24,16 @@ binding = "KV"
 id = "a2ce0e73d71c4a93b8a9360ea595e1bc"
 
 # ------------------------------------------------------------
+# Service Binding：直连 Prism Worker，绕开同 zone 的公网边缘
+# （否则对 auth.ffurry.cc.cd 的 Worker 子请求会被 Always-Use-HTTPS
+#   规则 301 回自身，导致 token 换取出错）
+# service 名 = Prism Worker 在 Cloudflare 上的名称（截图里它叫 prism）
+# ------------------------------------------------------------
+[[services]]
+binding = "PRISM"
+service = "prism"
+
+# ------------------------------------------------------------
 # 非敏感配置，可以直接写在 [vars]
 # 密钥一律用 `wrangler secret put`，见 .dev.vars.example / README
 # ------------------------------------------------------------
