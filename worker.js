@@ -8,7 +8,7 @@ import HTML from './index.html';
 /* ---------------- 构建标记 ----------------
    每次交付会改这一行。访问 /api/health 或 /api/diag 看 build 字段，
    就能立刻确认浏览器打到的是不是这一版，排除「改了没部署生效」。   */
-const BUILD_TAG = 'bzm-20261201-v14-points-checkin';
+const BUILD_TAG = 'bzm-20261205-v15-prism-redirect-fix';
 let lastError = null;   // 同一 isolate 内记录最近一次 500，供 /api/diag 读取
 
 function redact(s) {
@@ -393,21 +393,46 @@ async function prismCallback(request, env, c) {
   try { verifier = JSON.parse(raw).verifier; } catch { return go('err=invalid_state'); }
 
   try {
-    const tr = await fetch(`${c.prismBase}/api/oauth/token`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        grant_type: 'authorization_code', code,
-        redirect_uri: c.prismRedirect,
-        client_id: c.prismId, client_secret: c.prismSecret,
-        code_verifier: verifier,
-      }),
+    const form = new URLSearchParams({
+      grant_type: 'authorization_code', code,
+      redirect_uri: c.prismRedirect,
+      client_id: c.prismId, client_secret: c.prismSecret,
+      code_verifier: verifier,
     });
-    if (!tr.ok) throw new Error('token ' + tr.status);
+    // 发一次 token 请求：显式 Accept:json + 不自动跟随重定向（防 token→token 死循环）
+    const tokenReq = (target) => fetch(target, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Accept': 'application/json' },
+      body: form,
+      redirect: 'manual',
+    });
+    let tr = await tokenReq(`${c.prismBase}/api/oauth/token`);
+    // 兼容单次规范化跳转（如 /api/oauth/token → /oauth/token）：仅同源、仅重试一次
+    if (tr.status >= 300 && tr.status < 400) {
+      const loc = tr.headers.get('Location') || '';
+      let next = '';
+      try { next = new URL(loc, `${c.prismBase}/api/oauth/token`).toString(); } catch (_) {}
+      const sameHost = next && new URL(next).host === new URL(c.prismBase).host;
+      if (sameHost && next !== `${c.prismBase}/api/oauth/token`) {
+        tr = await tokenReq(next);
+      }
+      if (tr.status >= 300 && tr.status < 400) {
+        throw new Error('token 被重定向(' + tr.status + ') → ' + (tr.headers.get('Location') || '无 Location'));
+      }
+    }
+    if (!tr.ok) {
+      let em = '';
+      try { em = await tr.text(); } catch (_) {}
+      throw new Error('token ' + tr.status + (em ? ' ' + em.slice(0, 160) : ''));
+    }
     const td = await tr.json();
     const ur = await fetch(`${c.prismBase}/api/oauth/userinfo`, {
-      headers: { Authorization: `Bearer ${td.access_token}` },
+      headers: { Authorization: `Bearer ${td.access_token}`, 'Accept': 'application/json' },
+      redirect: 'manual',
     });
+    if (ur.status >= 300 && ur.status < 400) {
+      throw new Error('userinfo 被重定向(' + ur.status + ') → ' + (ur.headers.get('Location') || '无 Location'));
+    }
     if (!ur.ok) throw new Error('userinfo ' + ur.status);
     const p = await ur.json();
     const email = normEmail(p.email);

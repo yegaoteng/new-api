@@ -2689,7 +2689,7 @@ function renderAuthBody(){
 
 /* ---------------- 路由 ---------------- */
 function parseRoute(){
-  const h = location.hash.replace(/^#\/?/, '') || 'community';
+  const h = location.hash.replace(/^#\/?/, '').split('?')[0] || 'community';
   const [a, b, c] = h.split('/');
   if (a === 'post' && b && c === 'edit') return { name:'postedit', id:b };
   if (a === 'post' && b) return { name:'post', id:b };
