@@ -2544,7 +2544,7 @@ async function viewMe(){
           <div class="field"><label>新密码（8 位以上）</label><input class="input" type="password" id="newPw"></div></div>
         <button class="btn" id="savePw">修改密码</button>
         <div class="hint" style="margin-top:8px">修改后其它设备的登录状态会失效。</div></div>`
-        : '<div class="section"><div class="hint">该账号通过 Prism 授权登录，不支持修改本站密码。</div></div>'}
+        : '<div class="section"><div class="hint">该账号通过 Auth Login 授权登录，不支持修改本站密码。</div></div>'}
     </div>
     ${u.role === 'admin' ? '<div class="card" style="padding:16px"><h3 style="margin:0 0 10px">管理</h3><button class="btn sm" id="adminReports">查看举报</button><div id="reportList"></div></div>' : ''}
     <div class="card" style="padding:16px"><h3 style="margin:0 0 10px">我发布的内容</h3>
@@ -2624,8 +2624,8 @@ function viewLogin(){
       ${tabBtn('login','密码登录')}${tabBtn('code','验证码登录')}${tabBtn('register','邮箱注册')}${tabBtn('reset','忘记密码')}
     </div>
     <div id="authBody"></div>
-    ${b.prismEnabled ? `<div class="divider">或</div><button class="btn prism-btn" id="prismBtn" style="width:100%">使用 Prism 授权登录</button>` : ''}
-    ${!b.mailEnabled ? '<div class="hint" style="margin-top:12px;color:var(--warn)">⚠ 邮件服务未配置，注册与验证码登录暂不可用，可先用 Prism 登录。</div>' : ''}
+    ${b.prismEnabled ? `<div class="divider">或</div><button class="btn prism-btn" id="prismBtn" style="width:100%">使用 Auth Login 登录</button>` : ''}
+    ${!b.mailEnabled ? '<div class="hint" style="margin-top:12px;color:var(--warn)">⚠ 邮件服务未配置，注册与验证码登录暂不可用，可先用 Auth Login 登录。</div>' : ''}
   </div></div>`;
   $('#app').querySelectorAll('[data-tab]').forEach(x => x.onclick = () => { authTab = x.dataset.tab; viewLogin(); });
   const pb = $('#prismBtn'); if (pb) pb.onclick = () => location.href = '/api/auth/prism/login';

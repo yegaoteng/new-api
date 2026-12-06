@@ -8,7 +8,7 @@ import HTML from './index.html';
 /* ---------------- 构建标记 ----------------
    每次交付会改这一行。访问 /api/health 或 /api/diag 看 build 字段，
    就能立刻确认浏览器打到的是不是这一版，排除「改了没部署生效」。   */
-const BUILD_TAG = 'bzm-20261205-v17-prism-sb';
+const BUILD_TAG = 'bzm-20261206-v18-authlogin';
 let lastError = null;   // 同一 isolate 内记录最近一次 500，供 /api/diag 读取
 
 function redact(s) {
@@ -356,26 +356,21 @@ const authorOf = (r) => ({
   displayName: r.display_name || r.username || '已注销', avatar: r.avatar || '',
 });
 
-/* ---------------- Prism OAuth（PKCE S256） ---------------- */
+/* ---------------- Auth Login OAuth（授权码，无 PKCE） ---------------- */
 async function prismLogin(request, env, c) {
   if (!c.prismId || !c.prismSecret || !c.prismRedirect) {
-    return fail('Prism 授权未配置（检查 PRISM_CLIENT_ID / SECRET / REDIRECT_URI）', 503, 'prism_unconfigured');
+    return fail('Auth Login 未配置（检查 PRISM_CLIENT_ID / SECRET / REDIRECT_URI）', 503, 'prism_unconfigured');
   }
   const state = uid();
-  const verifier = uid().replace(/-/g, '') + uid().replace(/-/g, '');
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
-  const challenge = btoa(String.fromCharCode(...new Uint8Array(digest)))
-    .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  await env.KV.put(`oauth_state:${state}`, JSON.stringify({ verifier }), { expirationTtl: 300 });
+  await env.KV.put(`oauth_state:${state}`, JSON.stringify({ t: now() }), { expirationTtl: 300 });
 
-  const u = new URL(`${c.prismBase}/api/oauth/authorize`);
+  // 新版 Auth Login 端点在 /oauth/*（无 /api 前缀），使用标准授权码流程，无 PKCE
+  const u = new URL(`${c.prismBase}/oauth/authorize`);
   u.searchParams.set('response_type', 'code');
   u.searchParams.set('client_id', c.prismId);
   u.searchParams.set('redirect_uri', c.prismRedirect);
-  u.searchParams.set('scope', 'openid profile email');
+  u.searchParams.set('scope', 'profile email user');
   u.searchParams.set('state', state);
-  u.searchParams.set('code_challenge', challenge);
-  u.searchParams.set('code_challenge_method', 'S256');
   return Response.redirect(u.toString(), 302);
 }
 async function prismCallback(request, env, c) {
@@ -383,50 +378,44 @@ async function prismCallback(request, env, c) {
   const origin = url.origin;
   const go = (q) => Response.redirect(`${origin}/#/login?${q}`, 302);
   const e = url.searchParams.get('error');
-  if (e) return go('err=' + encodeURIComponent(e));
+  if (e) {
+    const ed = url.searchParams.get('error_description');
+    return go('err=' + encodeURIComponent(e) + (ed ? '&detail=' + encodeURIComponent(ed.slice(0, 100)) : ''));
+  }
   const code = url.searchParams.get('code'), state = url.searchParams.get('state');
   if (!code || !state) return go('err=missing_code');
   const raw = await env.KV.get(`oauth_state:${state}`);
   if (!raw) return go('err=invalid_state');
   await env.KV.delete(`oauth_state:${state}`);
-  let verifier;
-  try { verifier = JSON.parse(raw).verifier; } catch { return go('err=invalid_state'); }
 
   try {
+    // Auth Login 标准授权码流程：无 PKCE，仅 code + client 凭据 + redirect_uri
     const form = new URLSearchParams({
       grant_type: 'authorization_code', code,
       redirect_uri: c.prismRedirect,
       client_id: c.prismId, client_secret: c.prismSecret,
-      code_verifier: verifier,
     });
-    // Prism 与本站同属一个 Cloudflare zone：Worker 对它的公网子请求会被边缘
-    // 「Always Use HTTPS」规则误判并 301 回同一 URL，导致 fetch 无限重定向。
-    // 解法：优先用 Service Binding(env.PRISM) 直连 Prism Worker，完全绕开公网边缘；
-    //      未绑定该 binding 时才退回公网多候选重试（并显式声明 https）。
-    const formAcc = { 'Content-Type': 'application/x-www-form-urlencoded', 'Accept': 'application/json' };
-    const httpsHdr = { 'X-Forwarded-Proto': 'https', 'X-Forwarded-Ssl': 'on' };
-    const ts = String(now());
-    const useSB = !!(env.PRISM && typeof env.PRISM.fetch === 'function');
 
+    // 端点均为 /oauth/*（新版 Auth Login 无 /api 前缀）。
+    // 若与本站同 zone，公网子请求可能被边缘规则干扰，故优先走 Service Binding(env.PRISM)。
+    const useSB = !!(env.PRISM && typeof env.PRISM.fetch === 'function');
+    const httpsHdr = { 'X-Forwarded-Proto': 'https', 'X-Forwarded-Ssl': 'on' };
     const prismFetch = (p, init) => {
-      const url = c.prismBase + p;
+      const target = c.prismBase + p;
       if (useSB) {
         try {
-          // 经 Service Binding 直连时，Prism 仍按对外域名语义处理：显式声明 https 并固定 Host
           const h = new Headers(init.headers || {});
           if (!h.has('X-Forwarded-Proto')) h.set('X-Forwarded-Proto', 'https');
           if (!h.has('X-Forwarded-Ssl')) h.set('X-Forwarded-Ssl', 'on');
-          return env.PRISM.fetch(new Request(url, Object.assign({}, init, { headers: h })));
+          return env.PRISM.fetch(new Request(target, Object.assign({}, init, { headers: h })));
         } catch (_) { /* 退回公网 */ }
       }
-      return fetch(url, init);
+      return fetch(target, init);
     };
 
     const tokenPaths = [
-      { p: '/api/oauth/token', h: formAcc },
-      { p: '/api/oauth/token?ts=' + ts, h: formAcc },
-      { p: '/api/oauth/token', h: Object.assign({}, formAcc, httpsHdr) },
-      { p: '/oauth/token', h: Object.assign({}, formAcc, httpsHdr) },
+      { p: '/oauth/token', h: { 'Content-Type': 'application/x-www-form-urlencoded', 'Accept': 'application/json' } },
+      { p: '/oauth/token', h: { 'Content-Type': 'application/x-www-form-urlencoded', 'Accept': 'application/json', ...httpsHdr } },
     ];
     const tlog = [];
     let td = null;
@@ -434,62 +423,72 @@ async function prismCallback(request, env, c) {
       let r;
       try {
         r = await prismFetch(a.p, { method: 'POST', headers: a.h, body: form, redirect: 'manual' });
-      } catch (e) { tlog.push(a.p + ':异常'); continue; }
+      } catch (err2) { tlog.push(a.p + ':异常'); continue; }
       if (r.status >= 300 && r.status < 400) {
         tlog.push(a.p + ':' + r.status + '→' + (r.headers.get('Location') || '').slice(0, 40));
         continue;
       }
+      let body = '';
+      try { body = await r.text(); } catch (_) {}
       if (!r.ok) {
-        let em = ''; try { em = await r.text(); } catch (_) {}
-        tlog.push(a.p + ':' + r.status + (em ? ' ' + em.slice(0, 50) : ''));
-        // 业务类错误：地址已通，是密钥/授权码本身的问题，换路径也没用
-        if (/invalid_client|invalid_grant|unsupported_grant_type|invalid_request/.test(em)) {
-          throw new Error('令牌端点拒绝（' + r.status + ' ' + em.slice(0, 120) + '）：请核对 PRISM_CLIENT_ID / PRISM_CLIENT_SECRET 与 Prism 后台是否一致');
+        let j = null; try { j = JSON.parse(body); } catch (_) {}
+        const errCode = j && (j.error || '');
+        const errDesc = j && (j.error_description || '');
+        tlog.push(a.p + ':' + r.status + (errCode ? ' ' + errCode : ''));
+        // 业务类错误：凭据/授权码问题，换请求头也没用，直接带描述失败
+        if (/invalid_client|invalid_grant|invalid_request|unsupported_grant_type/.test(errCode)) {
+          const hint = errCode === 'invalid_client'
+            ? '：App ID / 密钥不正确，请核对 PRISM_CLIENT_ID / PRISM_CLIENT_SECRET'
+            : errCode === 'invalid_grant'
+              ? '：授权码已失效或已使用，请重新登录'
+              : '';
+          throw new Error((errDesc || errCode) + hint);
         }
         continue;
       }
-      try { td = await r.json(); } catch { tlog.push(a.p + ':非 JSON'); continue; }
+      try { td = JSON.parse(body); } catch { tlog.push(a.p + ':非 JSON'); continue; }
       break;
     }
     if (!td || !td.access_token) {
-      const hint = useSB ? '' : '（未配置 Service Binding「PRISM」，已走公网且被边缘重定向）';
-      throw new Error('token 获取失败' + hint + '：' + tlog.join(' | ').slice(0, 300));
+      const hint = useSB ? '' : '（未绑定 Service Binding「PRISM」，已走公网）';
+      throw new Error('换取令牌失败' + hint + '：' + (tlog.join(' | ').slice(0, 260) || '无响应'));
     }
 
-    // userinfo：同样走 prismFetch，规避同一套边缘规则
-    const uiBase = { 'Authorization': 'Bearer ' + td.access_token, 'Accept': 'application/json' };
+    // 取用户信息：/oauth/userinfo，Bearer token
     const uiPaths = [
-      { p: '/api/oauth/userinfo', h: uiBase },
-      { p: '/api/oauth/userinfo?ts=' + ts, h: Object.assign({}, uiBase, httpsHdr) },
-      { p: '/oauth/userinfo', h: Object.assign({}, uiBase, httpsHdr) },
+      { p: '/oauth/userinfo', h: { 'Authorization': 'Bearer ' + td.access_token, 'Accept': 'application/json' } },
+      { p: '/oauth/userinfo', h: { 'Authorization': 'Bearer ' + td.access_token, 'Accept': 'application/json', ...httpsHdr } },
     ];
     const ulog = [];
     let p = null;
     for (const a of uiPaths) {
       let r;
       try { r = await prismFetch(a.p, { headers: a.h, redirect: 'manual' }); }
-      catch (e) { ulog.push(a.p + ':异常'); continue; }
+      catch (err2) { ulog.push(a.p + ':异常'); continue; }
       if (r.status >= 300 && r.status < 400) { ulog.push(a.p + ':' + r.status); continue; }
       if (!r.ok) { ulog.push(a.p + ':' + r.status); continue; }
       try { p = await r.json(); } catch { ulog.push(a.p + ':非 JSON'); continue; }
       break;
     }
-    if (!p) throw new Error('userinfo 获取失败：' + ulog.join(' | ').slice(0, 300));
+    if (!p) throw new Error('获取用户信息失败：' + ulog.join(' | ').slice(0, 260));
+
+    // Auth Login 用户字段：{ id, username, name, email, avatar }
     const email = normEmail(p.email);
-    if (!EMAIL_RE.test(email)) throw new Error('no email');
+    if (!EMAIL_RE.test(email)) throw new Error('授权账号未返回有效邮箱，无法建立本地账号');
+    const prismSub = String(p.id || p.sub || '').slice(0, 64) || null;
 
     let user = await env.DB.prepare('SELECT * FROM users WHERE email=?').bind(email).first();
     if (!user) {
       const uname = await uniqueUsername(env, email);
-      const ph = await hashPassword(uid() + uid());   // Prism 用户不可密码登录
+      const ph = await hashPassword(uid() + uid());   // Auth Login 用户不走本站密码
       user = await createUser(env, c, {
         email, username: uname, passwordHash: ph,
-        prismSub: p.sub || null,
-        displayName: normLine(p.name || p.preferred_username || uname, 30),
+        prismSub,
+        displayName: normLine(p.name || p.username || uname, 30),
       });
     } else {
       await env.DB.prepare('UPDATE users SET prism_sub=?, last_login_at=? WHERE id=?')
-        .bind(p.sub || user.prism_sub, now(), user.id).run();
+        .bind(prismSub || user.prism_sub, now(), user.id).run();
       user = await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(user.id).first();
     }
     if (user.status !== 'active') return go('err=account_banned');
@@ -500,8 +499,8 @@ async function prismCallback(request, env, c) {
     h.set('Location', `${origin}/#/community`);
     return new Response(null, { status: 302, headers: h });
   } catch (err) {
-    console.error('[prism]', err.message);
-    lastError = `prism:${url.pathname} | ${String(err?.message || err)}`;
+    console.error('[authlogin]', err.message);
+    lastError = `authlogin:${url.pathname} | ${String(err?.message || err)}`;
     return go('err=oauth_failed&detail=' + encodeURIComponent(String(err?.message || err).slice(0, 120)));
   }
 }
