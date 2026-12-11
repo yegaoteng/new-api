@@ -379,10 +379,52 @@ html[data-theme="dark"] .detail .article{background:rgba(0,0,0,.12)}
   background:linear-gradient(90deg,var(--primary),#8b5cf6);
   transition:width var(--dur-fast) var(--ease)}
 .up-sub{margin-top:8px;font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
-
 /* 上传完成后的文件操作 */
 .up-actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
 .file-chip{animation:itemIn var(--dur) var(--ease) both}
+
+/* 配额与节点占用面板 */
+.quota-box{margin-top:12px;padding:12px 14px;border:1px solid var(--border);border-radius:12px;
+  background:var(--panel,var(--card,rgba(255,255,255,.03)));font-size:12.5px;line-height:1.7}
+.quota-box .qb-head{display:flex;justify-content:space-between;gap:12px;align-items:baseline;margin-bottom:6px}
+.quota-box .qb-head b{font-size:13px}
+.quota-box .qb-pct{font-variant-numeric:tabular-nums;color:var(--muted)}
+.qbar{height:8px;border-radius:6px;background:var(--border);overflow:hidden}
+.qbar>i{display:block;height:100%;background:linear-gradient(90deg,var(--primary),#8b5cf6);border-radius:6px;transition:width .4s}
+.qbar.hot>i{background:linear-gradient(90deg,#f59e0b,#ef4444)}
+.quota-box .qb-foot{margin-top:8px;color:var(--muted);font-size:12px}
+.quota-box a{color:var(--primary);text-decoration:none}
+.quota-box a:hover{text-decoration:underline}
+.node-panel{margin-top:12px;padding:12px 14px;border:1px dashed var(--border);border-radius:12px;
+  background:var(--panel,transparent);font-size:12.5px}
+.np-title{font-size:12px;letter-spacing:.4px;color:var(--muted);margin-bottom:10px;text-transform:uppercase}
+.np-row{margin-bottom:12px}
+.np-row.active .np-head span:first-child{color:var(--primary);font-weight:600}
+.np-head{display:flex;justify-content:space-between;gap:10px;align-items:baseline;margin-bottom:5px}
+.np-pct{font-variant-numeric:tabular-nums;color:var(--muted)}
+.np-pct.hot{color:#ef4444;font-weight:700}
+.np-bar{height:7px;border-radius:6px;background:var(--border);overflow:hidden}
+.np-fill{height:100%;border-radius:6px;background:linear-gradient(90deg,#38bdf8,#6366f1);transition:width .45s}
+.np-fill.hot{background:linear-gradient(90deg,#f59e0b,#ef4444)}
+.np-off{margin-top:4px;font-size:11px;color:var(--muted)}
+.np-note{margin-top:4px;font-size:11.5px;color:var(--muted)}
+
+/* 已被管理员删除的模组占位 */
+.mod-deleted{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;
+  padding:56px 24px;text-align:center;border:1.5px dashed var(--border);border-radius:16px;
+  background:var(--panel,transparent)}
+.mod-deleted .md-badge{font-size:14px;font-weight:700;color:#ef4444;background:rgba(239,68,68,.12);
+  border:1px solid rgba(239,68,68,.35);padding:6px 16px;border-radius:20px;letter-spacing:.5px}
+.mod-deleted .md-title{font-size:17px;font-weight:600}
+.mod-deleted .md-sub{font-size:13px;color:var(--muted);max-width:420px;line-height:1.7}
+
+/* 顶部导航「公告 / 关于」 */
+.nav-links{display:flex;gap:4px;align-items:center;margin-right:6px}
+.nav-links button{background:transparent;border:0;color:var(--muted);font-size:13.5px;
+  padding:7px 12px;border-radius:9px;cursor:pointer;transition:color .15s,background .15s}
+.nav-links button:hover{color:var(--text);background:var(--panel)}
+@media (max-width:720px){.nav-links{display:none}}
+
 
 /* 右上角头像：独立修复，不再复用 grid 版 .avatar 的外壳 */
 #meBtn{width:34px;height:34px;min-width:34px;padding:0;border-radius:50%;overflow:hidden;
@@ -752,6 +794,10 @@ body.preview-mode .preview-exit{display:block}
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
   </button>
   <div class="brand" id="brand">xfan 社区</div>
+  <div class="nav-links">
+    <button id="navAnn">公告</button>
+    <button id="navAbout">关于</button>
+  </div>
   <div class="top-actions">
     <button class="btn ghost sm" id="fullscreenBtn" title="背景预览（只显示背景）">⛶</button>
     <button class="btn ghost sm" id="themeBtn" title="切换亮暗色">◐</button>
@@ -1521,6 +1567,60 @@ function openModal(html){
 function closeModal(v){ $('#mask').classList.add('hide'); if (modalResolve) { modalResolve(v); modalResolve = null; } }
 $('#mask').addEventListener('click', e => { if (e.target === $('#mask')) closeModal(null); });
 
+/* 顶部「公告」「关于」按钮 */
+$('#navAnn').onclick = () => showAnnouncement(true);
+$('#navAbout').onclick = () => {
+  const site = (state.boot && state.boot.siteName) || 'xfan 社区';
+  openModal(`<h3>关于 ${esc(site)}</h3>
+    <div class="article plain">
+      <p>这是一个 Minecraft 模组与玩家交流的小社区。</p>
+      <p><b>可以做什么：</b></p>
+      <ul>
+        <li>发布帖子、评论、点赞，参与讨论</li>
+        <li>发布模组并分享下载文件，支持 Forge / Fabric / NeoForge / Quilt 等加载器</li>
+        <li>每日签到领取积分，积分可扩容个人存储空间</li>
+      </ul>
+      <p><b>社区规则：</b></p>
+      <ul>
+        <li>禁止攻击、伤害、侮辱他人</li>
+        <li>禁止发布成人、暴力内容</li>
+        <li>禁止恶意刷帖</li>
+      </ul>
+      <p class="muted">构建版本：${esc((state.boot && state.boot.build) || '—')}</p>
+    </div>
+    <div class="modal-actions"><button class="btn primary" id="aboutOk">知道了</button></div>`)
+    .then(() => { try { const b = $('#aboutOk'); if (b) b.onclick = () => closeModal(true); } catch(_){} });
+};
+
+/* ---------------- 公告弹窗 ----------------
+   拉取 bootstrap 里的公告，勾选"不再提示"后记录已读；
+   公告版本（version）变化后会重新弹出。 */
+function showAnnouncement(force){
+  const a = state.boot && state.boot.announcement;
+  if (!a) { if (force) openModal(`<h3>暂无公告</h3><p class="desc">管理员还没有发布任何公告。</p>
+    <div class="modal-actions"><button class="btn primary" id="annOk">知道了</button></div>`)
+    .then(() => { try { $('#annOk') && closeModal(true); } catch(_){} });
+    return; }
+  const KEY = 'bzm_ann_read_' + a.id;
+  let read = null;
+  try { read = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch(_) {}
+  // 已读且版本一致 → 不弹出（force 时仍展示）
+  if (!force && read && Number(read.version) >= Number(a.version)) return;
+  const bodyHtml = mdToHtml(a.body || '');
+  openModal(`<h3>📢 ${esc(a.title)}</h3>
+    <div class="article plain" style="max-height:52vh;overflow-y:auto">${bodyHtml}</div>
+    <label class="hint" style="display:flex;align-items:center;gap:8px;margin-top:14px;cursor:pointer">
+      <input type="checkbox" id="annNoMore"> 下次更新前不再弹出</label>
+    <div class="modal-actions"><button class="btn primary" id="annOk">我知道了</button></div>`)
+    .then(() => {
+      const cb = $('#annNoMore');
+      if (cb && cb.checked) {
+        localStorage.setItem(KEY, JSON.stringify({ version: Number(a.version), at: Date.now() }));
+        api('/api/announcement/read', { method:'POST', body:{ id: a.id, version: String(a.version) } }).catch(()=>{});
+      }
+    });
+}
+
 /* ============================================================
    Markdown：CommonMark / GFM 语法 + 受控的内联 HTML
    · 原生语法：ATX/Setext 标题、围栏/行内代码、块引用、有序/无序/嵌套列表、
@@ -1841,8 +1941,10 @@ $('#filePicker').addEventListener('change', async e => {
       else if (target === 'modcover') { state.modImage = d.url; renderModImage(); }
       else if (target === 'modintro') { state.modIntro.push(d.url); renderModIntro(); }
       else if (target === 'modfile') {
-        state.modFile = { url: d.url, name: d.name || f.name, size: d.size || f.size };
+        state.modFile = { url: d.url, name: d.name || f.name, size: d.size || f.size,
+          fileId: d.fileId || '', node: d.node || 'n1' };
         state.modUploading = false; renderModFile();       // 完成后在按钮下方显示文件
+        refreshNodes();                                    // 刷新右侧节点占用
       }
       else if (target === 'avatar') {
         $('#avatarUrl').value = d.url;
@@ -1900,19 +2002,61 @@ function setModProgress(pct, loaded, total, name){
   el.querySelector('.up-sub').textContent = fmtSize(loaded) + ' / ' + fmtSize(total);
 }
 /* 上传完成后：按钮下方显示文件 + 删除 / 重新上传 */
+/* 节点占用面板：仅显示百分比与进度条（容量对用户不显示） */
+async function refreshNodes(){
+  const box = $('#nodePanel'); if (!box) return;
+  try {
+    const d = await api('/api/storage/nodes');
+    const nodes = d.nodes || [];
+    box.innerHTML = '<div class="np-title">节点空间占用</div>' + nodes.map(n => {
+      const pct = Math.max(0, Math.min(100, Number(n.pct) || 0));
+      const hot = pct >= 90;
+      return `<div class="np-row${n.key === d.active ? ' active' : ''}">
+        <div class="np-head"><span>${esc(n.name)}${n.key === d.active ? ' · 下一个上传目标' : ''}</span>
+          <span class="np-pct${hot ? ' hot' : ''}">${pct.toFixed(1)}%</span></div>
+        <div class="np-bar"><div class="np-fill${hot ? ' hot' : ''}" style="width:${pct}%"></div></div>
+        ${n.online ? '' : '<div class="np-off">未配置 / 离线</div>'}
+      </div>`;
+    }).join('') + '<div class="np-note">节点满时会自动切换到另一节点</div>';
+  } catch (e) {
+    box.innerHTML = '<div class="np-title">节点空间占用</div><div class="np-off">暂不可用</div>';
+  }
+}
+
 function renderModFile(){
   const box = $('#modFileBox'); if (!box) return;
   const f = state.modFile;
   box.innerHTML = f
-    ? `<div class="file-chip"><span class="fi">📦</span><span class="fn">${esc(f.name)}<small>${fmtSize(f.size)} · 上传完成</small></span>
-         <button class="x" id="modFileX" title="移除">×</button></div>
+    ? `<div class="file-chip"><span class="fi">📦</span><span class="fn">${esc(f.name)}<small>${fmtSize(f.size)} · 上传完成${f.node === 'n2' ? ' · 节点二' : ' · 节点一'}</small></span>
+         <button class="x" id="modFileX" title="取消上传（扣 10 积分并删除文件）">×</button></div>
        <div class="up-actions">
          <button class="btn sm ghost" id="modFileRe">↻ 重新上传</button>
-         <button class="btn sm danger" id="modFileDel">🗑 删除文件</button></div>`
+         <button class="btn sm danger" id="modFileDel">🗑 取消上传</button></div>
+       <div class="hint" style="margin-top:6px">删除已上传文件将从节点移除，并扣除 10 积分；发布之后不会扣除。</div>`
     : '<div class="hint">未选择文件，发布后其他人只能看到模组信息，无法下载。</div>';
-  const del = () => { state.modFile = null; renderModFile(); toast('已移除文件，可重新选择', 'ok'); };
-  const x = $('#modFileX'); if (x) x.onclick = del;
-  const d = $('#modFileDel'); if (d) d.onclick = del;
+
+  // 取消上传：调用后端删除节点文件 + 扣 10 积分
+  const cancel = async () => {
+    const cur = state.modFile;
+    if (!cur || !cur.fileId) { state.modFile = null; renderModFile(); return; }
+    if (!confirm('确定取消这次上传？\n文件将从存储节点删除，并扣除 10 积分。')) return;
+    const btn = $('#modFileDel'); if (btn) { btn.disabled = true; btn.textContent = '处理中…'; }
+    try {
+      const r = await api('/api/upload/cancel', { method: 'POST', body: { fileId: cur.fileId } });
+      state.modFile = null;
+      renderModFile(); refreshNodes();
+      toast(`已取消上传，扣除 ${r.penalty ?? 10} 积分`, 'ok');
+      if (r.quota && typeof state.boot === 'object' && state.boot) state.boot.myQuota = r.quota;
+      refreshQuotaHint();
+    } catch (e) {
+      toast(e.message || '取消失败', 'err');
+      if (btn) { btn.disabled = false; btn.innerHTML = '🗑 取消上传'; }
+      // 已经被发布或已删除时，本地清掉状态即可
+      if (e && (e.code === 'already_published' || e.status === 409)) { state.modFile = null; renderModFile(); }
+    }
+  };
+  const x = $('#modFileX'); if (x) x.onclick = cancel;
+  const d = $('#modFileDel'); if (d) d.onclick = cancel;
   const re = $('#modFileRe'); if (re) re.onclick = () => pickImages('modfile');
 }
 
@@ -1967,12 +2111,12 @@ async function renderHot(container){
   try {
     const d = await api('/api/hot?limit=10');
     if (!d.items.length) { container.innerHTML = ''; return; }
-    container.innerHTML = `<div class="hot"><h2>${ICON.fire}<span class="ht">热度排行榜</span><span class="hint" style="font-weight:400">· 按点进帖子的次数</span></h2>
+    container.innerHTML = `<div class="hot"><h2>${ICON.fire}<span class="ht">热度排行榜</span><span class="hint" style="font-weight:400">· 浏览 + 点赞×3 + 评论×5</span></h2>
       <div class="card">${d.items.map((x, i) => `
         <div class="hot-item" data-id="${esc(x.id)}">
           <span class="rank ${i < 3 ? 'top' : ''}">${i + 1}</span>
           <span class="tt">${esc(x.title)}</span>
-          <span class="vv">${fmtNum(x.views)} 浏览 · ${fmtNum(x.likes)} 赞</span>
+          <span class="vv">🔥 ${fmtNum(x.heat)} · ${fmtNum(x.views)} 浏览 · ${fmtNum(x.likes)} 赞 · ${fmtNum(x.commentCount)} 评论</span>
         </div>`).join('')}</div></div>`;
     container.querySelectorAll('[data-id]').forEach(el => el.onclick = () => go('#/post/' + el.dataset.id));
   } catch (_) { container.innerHTML = ''; }
@@ -2297,9 +2441,26 @@ async function viewMod(id){
   $('#app').innerHTML = loadingHtml('加载中…');
   try {
     const d = await api('/api/mods/' + encodeURIComponent(id)); const m = d.mod;
+    // 被管理员删除 / 已删除的模组：显示统一占位，不暴露内容
+    if (m.deleted || m.status === 'removed') {
+      $('#app').innerHTML = `<div class="card detail"><div class="mod-deleted">
+        <div class="md-badge">${m.deletedByAdmin ? '已被管理员删除' : '模组已删除'}</div>
+        <div class="md-title">${m.deletedByAdmin ? '该模组已无法访问' : '该模组已被删除'}</div>
+        <div class="md-sub">${m.deletedByAdmin
+          ? '该模组因违反社区规定或其它原因已被管理员删除，内容与下载链接不再对外提供。'
+          : '该模组已删除，内容与下载链接不再对外提供。'}
+          如果您对处理结果有疑问，可以通过页面底部的联系方式反馈。</div>
+        <button class="btn sm ghost" onclick="location.hash='#/mods'">← 返回模组中心</button></div></div>`;
+      return;
+    }
+    if (m.status && m.status !== 'normal') {
+      $('#app').innerHTML = `<div class="card empty"><span class="big">🧩</span>该模组当前不可查看</div>`;
+      return;
+    }
     $('#app').innerHTML = `<div class="card detail">
       <h1>${esc(m.name)}</h1>
-      <div class="by">${avatarHtml(m.author)} <b>${userLink(m.author, m.author.displayName)}</b> · ${fmtTime(m.createdAt)} · 👁 ${fmtNum(m.views)}</div>
+      <div class="by">${avatarHtml(m.author)} <b>${userLink(m.author, m.author.displayName)}</b> · ${fmtTime(m.createdAt)}
+        · 👁 ${fmtNum(m.views)} · ⬇ ${fmtNum(m.downloads || 0)}</div>
       ${m.image ? `<div class="field" style="margin-top:16px"><label>封面图 <span class="hint" style="font-weight:400">· 点击可放大</span></label>
         <div class="gallery"><img src="${esc(m.image)}" alt="封面图" loading="lazy"></div></div>` : ''}
       <div class="article plain">${esc(m.summary)}</div>
@@ -2308,8 +2469,8 @@ async function viewMod(id){
         <div class="gallery big">${m.introImages.map((u, i) =>
           `<img src="${esc(u)}" alt="介绍图 ${i + 1}" loading="lazy" class="item-in" style="animation-delay:${i * 55}ms">`).join('')}</div></div>` : ''}
       ${m.file ? `<div class="download-box"><span style="font-size:22px">📦</span>
-        <div class="di"><b>${esc(m.file.name)}</b><small>${fmtSize(m.file.size)} · 点击下方按钮下载</small></div>
-        <a class="btn primary sm" href="${esc(m.file.url)}" target="_blank" rel="noopener noreferrer">⬇ 下载模组</a>
+        <div class="di"><b>${esc(m.file.name)}</b><small>${fmtSize(m.file.size)} · 已下载 ${fmtNum(m.downloads || 0)} 次</small></div>
+        <a class="btn primary sm" href="${esc(m.file.url)}" target="_blank" rel="noopener noreferrer" id="dlBtn">⬇ 下载模组</a>
         <button class="btn sm ghost" id="copyDl">复制链接</button></div>`
         : '<div class="hint" style="margin:18px 0">该模组暂未提供可下载文件，仅展示信息。</div>'}
       <div class="field" style="margin-top:20px"><label>支持的版本</label><div class="tags">${m.versions.map(x => `<span class="tag v">${esc(x)}</span>`).join('')}</div></div>
@@ -2324,12 +2485,34 @@ async function viewMod(id){
         <button class="btn sm" id="mReport">⚑ 举报</button>
         <button class="btn sm share-btn" id="shareMod">🔗 分享链接</button>
         ${m.canEdit ? '<button class="btn sm" id="editMod">✎ 编辑模组</button>' : ''}
+        ${m.canEdit ? '<button class="btn sm danger" id="delMod">🗑 删除模组</button>' : ''}
         <span class="spacer"></span>
         <button class="btn sm ghost" onclick="location.hash='#/mods'">← 返回模组中心</button></div></div>`;
     $('#mReport').onclick = () => reportDialog('mod', m.id);
     syncDetailUrl('mod', m.id);
     $('#shareMod').onclick = () => copyShare('mod', m.id, $('#shareMod'));
     const em = $('#editMod'); if (em) em.onclick = () => go('#/mod/' + m.id + '/edit');
+    // 删除模组：会回收存储空间，需二次确认
+    const dm = $('#delMod');
+    if (dm) dm.onclick = async () => {
+      if (!confirm('确定删除这个模组？\n模组信息与下载文件会被移除，占用的存储空间也会回收，此操作不可恢复。')) return;
+      dm.disabled = true; dm.textContent = '删除中…';
+      try {
+        await api('/api/mods/' + encodeURIComponent(m.id) + '/delete', { method: 'POST' });
+        toast('模组已删除', 'ok');
+        go('#/mods');
+      } catch (err) { toast(err.message, 'err'); dm.disabled = false; dm.innerHTML = '🗑 删除模组'; }
+    };
+    // 下载计数：点击下载时 +1
+    const dl = $('#dlBtn');
+    if (dl) dl.onclick = async (e) => {
+      try { const r = await api('/api/mods/' + encodeURIComponent(m.id) + '/download', { method: 'POST' });
+        m.downloads = r.downloads || (m.downloads + 1);
+        const sub = dl.parentElement.querySelector('.di small');
+        if (sub) sub.innerHTML = `${fmtSize(m.file.size)} · 已下载 ${fmtNum(m.downloads)} 次`;
+      } catch (_) {}
+      // 不阻止默认跳转，让浏览器继续打开下载链接
+    };
     const cp = $('#copyDl');
     if (cp && m.file) cp.onclick = async () => {
       try { await navigator.clipboard.writeText(m.file.url); toast('下载链接已复制', 'ok'); }
@@ -2375,7 +2558,9 @@ async function viewModNew(editId){
       <div class="field"><label>模组文件（可选，选了就能下载）</label>
         <button class="btn sm" id="mAddFile">📦 选择 .jar / .zip / .mrpack</button>
         <div style="margin-top:10px" id="modFileBox"></div>
-        <div class="hint" style="margin-top:6px">单个不超过 ${(state.boot&&state.boot.maxModMB)||30}MB，上传完成后可删除或重新上传。</div></div>
+        <div class="hint" style="margin-top:6px">单个不超过 ${(state.boot&&state.boot.maxModMB)||30}MB，上传完成后可取消上传或重新上传。</div>
+        <div class="quota-box" id="quotaBox"></div>
+        <div class="node-panel" id="nodePanel"></div></div>
       <div class="field"><label>依赖模组（可选）</label>
         <button class="btn sm" id="mAddDep">＋ 添加依赖模组</button>
         <div id="depBox"></div></div>
@@ -2408,6 +2593,7 @@ async function viewModNew(editId){
       name, summary, image:state.modImage, introImages:state.modIntro,
       versions, loaders:state.modLoaders, dependencies:state.modDeps,
       fileUrl: f ? f.url : '', fileName: f ? f.name : '', fileSize: f ? f.size : 0,
+      fileId: f && f.fileId ? f.fileId : '', node: f && f.node ? f.node : 'n1',
     };
     const publishBtn = $('#mPublish');
     const publish = async () => {
@@ -2427,6 +2613,32 @@ async function viewModNew(editId){
   renderModIntro();
   renderModFile();
   renderDeps();
+  refreshQuotaHint();
+  refreshNodes();
+}
+
+/* 个人存储配额提示：用积分扩容，显示已用/总量与剩余 */
+async function refreshQuotaHint(){
+  const box = $('#quotaBox'); if (!box) return;
+  try {
+    const d = await api('/api/me/points');
+    const q = d.quota;
+    if (!q) { box.innerHTML = ''; return; }
+    const usedPct = Math.max(0, Math.min(100, Number(q.pct) || 0));
+    const hot = usedPct >= 90;
+    const pppm = Number(q.pointsPerMB) || 1;
+    const remMB = (Number(q.remaining) / (1024*1024)).toFixed(1);
+    const totMB = (Number(q.quota) / (1024*1024)).toFixed(1);
+    const usdMB = (Number(q.used) / (1024*1024)).toFixed(1);
+    const cost = Math.max(1, Math.ceil(pppm));
+    box.innerHTML = `
+      <div class="qb-head"><b>我的模组存储空间</b><span class="qb-pct">已用 ${usdMB} / ${totMB} MB</span></div>
+      <div class="qbar ${hot?'hot':''}"><i style="width:${usedPct}%"></i></div>
+      <div class="qb-foot">剩余 ${remMB} MB · 积分可扩容（约 ${cost} 积分/MB）
+        · <a href="#/checkin">去签到领积分</a></div>`;
+  } catch (e) {
+    box.innerHTML = '<div class="qb-foot">配额信息暂不可用</div>';
+  }
 }
 
 /* ---------------- 公开用户资料（游客也能看） ---------------- */
@@ -2539,6 +2751,13 @@ async function viewMe(){
       <div class="section" style="border-top:1px solid var(--line);padding-top:14px"><h3>每日签到</h3>
         <div class="hint" id="ptHint" style="margin-bottom:8px">加载中…</div>
         <button class="btn primary" id="checkinBtn" disabled>签到领积分</button></div>
+      ${d.quota ? `<div class="section" style="border-top:1px solid var(--line);padding-top:14px"><h3>我的存储空间</h3>
+        <div class="quota-box" id="meQuota" style="margin-top:8px">
+          <div class="qb-head"><b>模组存储</b><span class="qb-pct">已用 ${(d.quota.used/1048576).toFixed(1)} / ${(d.quota.quota/1048576).toFixed(1)} MB</span></div>
+          <div class="qbar ${d.quota.pct>=90?'hot':''}"><i style="width:${Math.min(100,d.quota.pct)}%"></i></div>
+          <div class="qb-foot">剩余 ${(d.quota.remaining/1048576).toFixed(1)} MB · 当前积分 ${d.quota.points}
+            · 积分可用于扩容（${d.quota.pointsPerMB||1} 积分/MB）</div>
+        </div></div>` : ''}
       ${u.hasPassword ? `<div class="section"><h3>修改密码</h3>
         <div class="row2"><div class="field"><label>原密码</label><input class="input" type="password" id="oldPw"></div>
           <div class="field"><label>新密码（8 位以上）</label><input class="input" type="password" id="newPw"></div></div>
@@ -2621,11 +2840,12 @@ function viewLogin(){
   const tabBtn = (k, t) => `<button class="${authTab===k?'on':''}" data-tab="${k}">${t}</button>`;
   $('#app').innerHTML = `<div class="auth-wrap"><div class="card" style="padding:20px">
     <div class="tabs">
-      ${tabBtn('login','密码登录')}${tabBtn('code','验证码登录')}${tabBtn('register','邮箱注册')}${tabBtn('reset','忘记密码')}
+      ${tabBtn('login','密码登录')}${tabBtn('code','验证码登录')}${b.registerOpen ? tabBtn('register','邮箱注册') : ''}${tabBtn('reset','忘记密码')}
     </div>
     <div id="authBody"></div>
     ${b.prismEnabled ? `<div class="divider">或</div><button class="btn prism-btn" id="prismBtn" style="width:100%">使用 Auth Login 登录</button>` : ''}
     ${!b.mailEnabled ? '<div class="hint" style="margin-top:12px;color:var(--warn)">⚠ 邮件服务未配置，注册与验证码登录暂不可用，可先用 Auth Login 登录。</div>' : ''}
+    ${b.registerOpen === false ? '<div class="hint" style="margin-top:12px;color:var(--warn)">⚠ 当前暂未开放注册，请稍后再试或联系管理员。</div>' : ''}
   </div></div>`;
   $('#app').querySelectorAll('[data-tab]').forEach(x => x.onclick = () => { authTab = x.dataset.tab; viewLogin(); });
   const pb = $('#prismBtn'); if (pb) pb.onclick = () => location.href = '/api/auth/prism/login';
@@ -2645,14 +2865,24 @@ function renderAuthBody(){
   } else if (authTab === 'code') {
     html = emailField + codeRow('login') + `<button class="btn primary" id="aSubmit" style="width:100%">验证码登录</button>`;
   } else if (authTab === 'register') {
-    html = emailField + `<div class="field"><label>用户名</label><input class="input" id="aUser" maxlength="20" placeholder="2~20 位，中英文数字"></div>`
-      + pwField('aPw','密码','至少 8 位') + codeRow('register')
-      + `<button class="btn primary" id="aSubmit" style="width:100%">注册并登录</button>`;
+    if ((state.boot || {}).registerOpen === false) {
+      html = `<div class="card empty" style="padding:26px;text-align:center">
+        <span class="big">🔒</span>
+        <div style="margin:8px 0 14px">当前暂未开放注册，请稍后再试或联系管理员。</div>
+        <button class="btn sm" data-tab="login">← 返回登录</button></div>`;
+    } else {
+      html = emailField + `<div class="field"><label>用户名</label><input class="input" id="aUser" maxlength="20" placeholder="2~20 位，中英文数字"></div>`
+        + pwField('aPw','密码','至少 8 位') + codeRow('register')
+        + `<button class="btn primary" id="aSubmit" style="width:100%">注册并登录</button>`;
+    }
   } else {
     html = emailField + pwField('aPw','新密码','至少 8 位') + codeRow('reset')
       + `<button class="btn primary" id="aSubmit" style="width:100%">重置密码</button>`;
   }
   box.innerHTML = html;
+  // 注册关闭时只有提示卡，没有提交按钮；顺带支持卡内「返回登录」
+  const backBtn = box.querySelector('[data-tab="login"]');
+  if (backBtn) backBtn.onclick = () => { authTab = 'login'; viewLogin(); };
   const sc = $('#sendCode');
   if (sc) sc.onclick = async () => {
     const email = $('#aEmail').value.trim();
@@ -2666,7 +2896,8 @@ function renderAuthBody(){
       sc.textContent = '60s 后重发';
     } catch (e) { toast(e.message, 'err'); sc.disabled = false; }
   };
-  $('#aSubmit').onclick = async () => {
+  const submitBtn = $('#aSubmit');
+  if (submitBtn) submitBtn.onclick = async () => {
     const email = $('#aEmail').value.trim();
     const body = { email };
     let path = '';
@@ -2678,12 +2909,12 @@ function renderAuthBody(){
     } else {
       path = '/api/auth/reset'; body.password = $('#aPw').value; body.code = $('#aCode').value.trim();
     }
-    $('#aSubmit').disabled = true;
+    submitBtn.disabled = true;
     try {
       const d = await api(path, { method:'POST', body });
       if (authTab === 'reset') { toast('密码已重置，请重新登录', 'ok'); authTab = 'login'; viewLogin(); return; }
       state.me = d.me; updateTop(); toast('欢迎来到 xfan 社区', 'ok'); go('#/community');
-    } catch (e) { toast(e.message, 'err'); $('#aSubmit').disabled = false; }
+    } catch (e) { toast(e.message, 'err'); submitBtn.disabled = false; }
   };
 }
 
@@ -2777,6 +3008,10 @@ window.addEventListener('error', e => { if (e.message) console.error('[ui]', e.m
     history.replaceState(null, '', '#/login');
   }
   renderRoute();
+  // 每日访问累计（无需登录，失败静默）
+  api('/api/visit', { method: 'POST' }).catch(() => {});
+  // 公告：首次进入自动弹出；已读且版本未更新则不弹
+  setTimeout(() => showAnnouncement(false), 350);
 })();
 
 })();
