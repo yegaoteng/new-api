@@ -281,18 +281,16 @@ async function ensureOtherColumns(env, force = false) {
 
 /* ---------------- 设置读写（KV 缓存 + D1 持久） ----------------
    节点二 Cloudreve 凭据也存这里（只由 /sadmin 读写，不下发前端）。
-   cr_pass 不回传给前端，仅用来标记「是否已配置」。 */
+   cr_refresh（refresh token）不回传给前端，仅用来标记「是否已配置」。 */
 const SETTINGS_DEFAULTS = {
   register_open:    '1',   // 注册开关
   front_open:       '1',   // 前端开关（关闭后展示维护页）
   ann_active:       '1',   // 公告是否启用
-  cr_base:          '',    // 节点二（Cloudreve）地址，如 https://pan.example.com
-  cr_user:          '',    // 节点二账号
-  cr_pass:          '',    // 节点二密码（不回传前端）
-  cr_dir:           '/community', // 存储目录
-  cr_api_ver:       'v4',  // Cloudreve 版本（v4 较多，v3 兼容）
+  cr_base:          'https://yun.135153.xyz',    // 节点二（Cloudreve）地址，如 https://pan.example.com
+  cr_refresh:       'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoicmVmcmVzaCIsInN1YiI6InFQZVNPIiwiZXhwIjoxNzk4MjA4ODg3LCJuYmYiOjE3OTY5OTkyODcsInN0YXRlX2hhc2giOiJmWXhuK0lzeTNIa1JsMWxWZkZpcEQyUEc1SGFaVFAzWWVRb3MzeXQrcTQ0PSIsInJvb3RfdG9rZW5faWQiOiIxZTY3MWM2ZC1jYjUwLTRlNDQtOGY4NS04MDQ0ZGNkYWNmNjcifQ.nuBejPCtfrx2W6nMBImS4njGctZn0ejnr1dBg-wzHmM',    // 节点二 refresh_token（不回传前端，刷新后自动轮换落库）
+  cr_dir:           '/mcmod', // 存储目录
 };
-const SECRET_KEYS = new Set(['cr_pass']);   // 这些键不会回传给前端
+const SECRET_KEYS = new Set(['cr_refresh']);   // 这些键不会回传给前端
 async function getSettings(env) {
   const out = { ...SETTINGS_DEFAULTS };
   try {
@@ -301,15 +299,13 @@ async function getSettings(env) {
   } catch {}
   return out;
 }
-/* 只给后台/内部使用：节点二配置（含密码） */
+/* 只给后台/内部使用：节点二配置（含 refresh token） */
 async function getCloudreve(env) {
   const s = await getSettings(env);
   return {
-    base:   String(s.cr_base || '').replace(/\/$/, ''),
-    user:   String(s.cr_user || '').trim(),
-    pass:   String(s.cr_pass || ''),
-    dir:    (String(s.cr_dir || '/community').replace(/\/+$/, '') || '/community'),
-    apiVer: String(s.cr_api_ver || 'v4').toLowerCase(),
+    base:    String(s.cr_base || '').replace(/\/+$/, ''),
+    refresh: String(s.cr_refresh || '').trim(),
+    dir:     (String(s.cr_dir || '/community').replace(/\/+$/, '') || '/community'),
   };
 }
 async function setSetting(env, k, v) {
@@ -731,7 +727,7 @@ function safeModFileUrl(c, u) {
 async function nodeUsage(env, c) {
   const out = {
     n1: { key: 'n1', name: '节点一', used: 0, cap: c.node1CapBytes, online: !!(c.b2KeyId && c.b2AppKey && c.b2Bucket) },
-    n2: { key: 'n2', name: '节点二', used: 0, cap: c.node2CapBytes, online: !!(c.crBase && c.crUser && c.crPass) },
+    n2: { key: 'n2', name: '节点二', used: 0, cap: c.node2CapBytes, online: !!(c.crBase && c.crRefresh) },
   };
   try {
     const r = await env.DB.prepare(
@@ -762,43 +758,54 @@ async function pickUploadNode(env, c, needBytes = 0) {
   return { node: null, usage };
 }
 
-/* ---------- Cloudreve v4 API 客户端（无 SDK，零依赖） ---------- */
-const crState = { token: null, exp: 0, session: null };
-async function crRequest(env, c, path, opt = {}) {
-  need(c.crBase, '节点二（Cloudreve）未配置，请联系管理员', 503);
-  const url = c.crBase + path;
-  const headers = Object.assign({ 'Accept': 'application/json' }, opt.headers || {});
-  if (crState.token && crState.exp > now() + 30) headers['Authorization'] = 'Bearer ' + crState.token;
-  const res = await fetch(url, {
-    method: opt.method || 'GET',
-    headers,
-    body: opt.body,
-    redirect: 'manual',
+/* ---------- Cloudreve v4 API 客户端（无 SDK，零依赖） ----------
+   节点二使用 refresh token 换取 access token：
+   - 后台「安全设置」里粘贴一条有效的 refresh_token 即可
+   - access token 在内存里缓存到过期前
+   - 每次刷新得到的【新 refresh_token】会自动落库覆盖旧的（Cloudreve 会轮换）
+   - 刷新失败说明 refresh_token 已失效，需要管理员重新粘贴一条         */
+const crState = { token: null, exp: 0 };
+
+async function crRefresh(env, c) {
+  if (!c.crBase || !c.crRefresh) throw new ApiError('节点二（Cloudreve）尚未配置 refresh token，请在后台「安全设置」填写', 503, 'node2_unconfigured');
+  const res = await fetch(c.crBase + '/api/v4/session/token/refresh', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+    body: JSON.stringify({ refresh_token: c.crRefresh }),
   });
   const text = await res.text();
   let data = null;
-  try { data = JSON.parse(text); } catch { data = { raw: text.slice(0, 200) }; }
-  return { status: res.status, data, res };
+  try { data = JSON.parse(text); } catch { data = { raw: text.slice(0, 300) }; }
+  const d = data?.data || data;
+  const access = d?.access_token;
+  if (!access) {
+    console.error('[bzm] cloudreve refresh failed', res.status, String(text).slice(0, 300));
+    throw new ApiError('节点二 refresh token 已失效，请在后台「安全设置」重新粘贴一条', 502, 'node2_refresh_failed');
+  }
+  // access_token 过期时间：优先解析 access_expires，否则默认 1 小时
+  let exp = now() + 3600;
+  const raw = d?.access_expires || d?.expires_in;
+  const t = Date.parse(raw || '');
+  if (Number.isFinite(t)) exp = Math.floor(t / 1000);
+  else if (Number.isFinite(Number(raw)) && Number(raw) > 0) exp = now() + Number(raw);
+  crState.token = access;
+  crState.exp = exp;
+  // refresh_token 轮换：拿到新的就落库覆盖
+  if (d?.refresh_token && d.refresh_token !== c.crRefresh) {
+    try {
+      await setSetting(env, 'cr_refresh', String(d.refresh_token));
+      c.crRefresh = String(d.refresh_token);   // 同 isolate 内同步更新
+    } catch (e) {
+      console.error('[bzm] persist new refresh_token failed', String(e).slice(0, 120));
+    }
+  }
+  return access;
 }
 
-/* 登录 Cloudreve 拿 token（后台账号，缓存到 isolate 内） */
+/* 拿一个可用的 access token（需要时自动刷新） */
 async function crLogin(env, c) {
-  if (!c.crBase || !c.crUser || !c.crPass) throw new ApiError('节点二（Cloudreve）账号未配置', 503, 'node2_unconfigured');
-  if (crState.token && crState.exp > now() + 60) return crState.token;
-  const body = JSON.stringify(c.crApiVer === 'v3'
-    ? { userName: c.crUser, Password: c.crPass }
-    : { email: c.crUser, password: c.crPass });
-  const { status, data } = await crRequest(env, c, '/api/v4/session/token', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
-  });
-  const token = data?.data?.token || data?.token;
-  if (!token) {
-    console.error('[bzm] cloudreve login failed', status, JSON.stringify(data).slice(0, 200));
-    throw new ApiError('节点二登录失败，请联系管理员', 502, 'node2_login_failed');
-  }
-  crState.token = token;
-  crState.exp = now() + (Number(data?.data?.expires || data?.expires) || 3600);
-  return token;
+  if (crState.token && crState.exp > now() + 30) return crState.token;
+  return crRefresh(env, c);
 }
 
 /* 上传文件到 Cloudreve：先建上传会话拿 storage policy 直传地址，再 PUT，最后回调确认 */
@@ -1056,10 +1063,8 @@ async function handleApi(request, env, c, path, me) {
   try {
     const cr = await getCloudreve(env);
     c.crBase = cr.base;
-    c.crUser = cr.user;
-    c.crPass = cr.pass;
+    c.crRefresh = cr.refresh;
     c.crDir = cr.dir;
-    c.crApiVer = cr.apiVer;
   } catch { /* 保持默认（空），节点二不可用 */ }
 
   // 旧库自动补列 / 建表（含 settings / announcements / ip_bans / mod_files / visits）
@@ -2112,11 +2117,11 @@ async function handleApi(request, env, c, path, me) {
     /* ---- 安全设置 / 节点二配置 ---- */
     if (path === '/api/sadmin/settings' && method === 'GET') {
       const s2 = await getSettings(env);
-      // 密码不回传，只告诉前端「是否已配置」
+      // refresh token 不回传，只告诉前端「是否已配置」
       const settings = { ...s2 };
-      delete settings.cr_pass;
-      settings.cr_pass_set = !!s2.cr_pass;
-      settings.cr_configured = !!(s2.cr_base && s2.cr_user && s2.cr_pass);
+      delete settings.cr_refresh;
+      settings.cr_refresh_set = !!s2.cr_refresh;
+      settings.cr_configured = !!(s2.cr_base && s2.cr_refresh);
       return ok({ settings });
     }
     if (path === '/api/sadmin/settings' && method === 'POST') {
@@ -2134,13 +2139,12 @@ async function handleApi(request, env, c, path, me) {
         await setSetting(env, 'cr_base', base);
         crState.token = null; crState.exp = 0;   // 配置变了就丢弃旧 token
       }
-      if ('cr_user' in d) await setSetting(env, 'cr_user', normLine(d.cr_user || '', 120));
-      // 密码：留空表示保持原值不变；传 null 表示清除
-      if ('cr_pass' in d && d.cr_pass !== null && d.cr_pass !== undefined && String(d.cr_pass) !== '') {
-        await setSetting(env, 'cr_pass', String(d.cr_pass).slice(0, 200));
+      // refresh token：留空＝保持不变；传 null 或显式空串 = 清除
+      if ('cr_refresh' in d && d.cr_refresh !== null && d.cr_refresh !== undefined && String(d.cr_refresh).trim() !== '') {
+        await setSetting(env, 'cr_refresh', String(d.cr_refresh).trim());
         crState.token = null; crState.exp = 0;
-      } else if (d.cr_pass === null || d.cr_pass === '') {
-        if (d.cr_pass === null) { await setSetting(env, 'cr_pass', ''); crState.token = null; crState.exp = 0; }
+      } else if (d.cr_refresh === null) {
+        await setSetting(env, 'cr_refresh', ''); crState.token = null; crState.exp = 0;
       }
       if ('cr_dir' in d) {
         let dir = normLine(d.cr_dir || '/community', 200) || '/community';
@@ -2148,26 +2152,29 @@ async function handleApi(request, env, c, path, me) {
         dir = dir.replace(/\/+$/, '') || '/community';
         await setSetting(env, 'cr_dir', dir);
       }
-      if ('cr_api_ver' in d) {
-        const v = String(d.cr_api_ver || 'v4').toLowerCase().trim();
-        await setSetting(env, 'cr_api_ver', v === 'v3' ? 'v3' : 'v4');
-        crState.token = null; crState.exp = 0;
-      }
       const s2 = await getSettings(env);
       const settings = { ...s2 };
-      delete settings.cr_pass;
-      settings.cr_pass_set = !!s2.cr_pass;
-      settings.cr_configured = !!(s2.cr_base && s2.cr_user && s2.cr_pass);
+      delete settings.cr_refresh;
+      settings.cr_refresh_set = !!s2.cr_refresh;
+      settings.cr_configured = !!(s2.cr_base && s2.cr_refresh);
       return ok({ settings });
     }
-    /* 测试节点二连通性：登录一次并返回结果 */
+    /* 测试节点二连通性：用 refresh token 换一次真实 access token，并再次落库轮换后的 token */
     if (path === '/api/sadmin/node2/test' && method === 'POST') {
       const cr = await getCloudreve(env);
-      if (!cr.base || !cr.user || !cr.pass) throw new ApiError('节点二尚未配置完整', 400, 'node2_unconfigured');
+      if (!cr.base || !cr.refresh) throw new ApiError('节点二尚未配置完整（需要地址和 refresh token）', 400, 'node2_unconfigured');
       try {
         crState.token = null; crState.exp = 0;
-        const token = await crLogin(env, { ...c, crBase: cr.base, crUser: cr.user, crPass: cr.pass, crDir: cr.dir, crApiVer: cr.apiVer });
-        return ok({ ok2: true, message: '连接成功，账号可用', tokenPreview: String(token).slice(0, 6) + '…' });
+        const token = await crRefresh(env, { crBase: cr.base, crRefresh: cr.refresh, crDir: cr.dir });
+        // 刷新成功说明 token 有效；同时测试一次文件列表接口确认可用
+        let detail = 'refresh token 有效';
+        try {
+          const r = await fetch(cr.base + '/api/v4/file?uri=' + encodeURIComponent('cloudreve://my' + (cr.dir === '/' ? '' : cr.dir)), {
+            headers: { 'Authorization': 'Bearer ' + token, 'Accept': 'application/json' },
+          });
+          detail = r.ok ? 'refresh token 有效，文件接口可访问' : 'token 有效，但文件接口返回 ' + r.status;
+        } catch { /* 文件列举失败不影响 token 判定 */ }
+        return ok({ ok2: true, message: detail });
       } catch (e) {
         throw new ApiError('连接失败：' + (e && e.message ? e.message : '未知错误'), 502, 'node2_test_failed');
       }

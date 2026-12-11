@@ -511,27 +511,22 @@ async function renderSecurity(){
       <div class="card">
         <h3>节点二（Cloudreve）配置</h3>
         <p class="page-sub" style="margin-bottom:12px">模组文件优先存节点一（B2，简单可靠），节点一满后自动切换到节点二（Cloudreve，500GB）。
-          账号只保存在服务器数据库中，不回显密码。</p>
+          使用 refresh token 授权：粘贴一条有效的 refresh_token 即可，系统会自动换取 access token 并在过期前自动续期
+          （Cloudreve 轮换出的新 refresh token 会自动保存）。</p>
         <div class="row" style="margin-bottom:12px">
           <span class="muted">状态：</span>
           <span id="node2State"></span>
         </div>
         <div class="field-like"><label class="muted">Cloudreve 地址（如 https://pan.example.com）</label>
           <input class="txt" id="crBase" placeholder="https://pan.example.com" style="margin:6px 0 12px"></div>
-        <div class="row" style="gap:12px;flex-wrap:wrap">
-          <div style="flex:1;min-width:180px"><label class="muted">账号/邮箱</label>
-            <input class="txt" id="crUser" placeholder="登录账号" style="margin:6px 0 12px;width:100%"></div>
-          <div style="flex:1;min-width:180px"><label class="muted">密码</label>
-            <input class="txt" id="crPass" type="password" placeholder="留空＝不修改" style="margin:6px 0 12px;width:100%"></div>
+        <div class="field-like"><label class="muted">Refresh Token</label>
+          <textarea class="txt" id="crRefresh" rows="4" placeholder="粘贴 Cloudreve 的 refresh_token（JWT）" style="margin:6px 0 12px;width:100%;font-family:monospace;font-size:12px"></textarea>
+          <div class="muted" style="font-size:12px">留空＝不修改已保存的 token。获取方式：Cloudreve 登录后调用
+            <code>POST /api/v4/session/token/refresh</code>，或从登录接口返回的 <code>refresh_token</code> 字段复制。</div>
         </div>
         <div class="row" style="gap:12px;flex-wrap:wrap">
-          <div style="flex:1;min-width:140px"><label class="muted">存储目录</label>
+          <div style="flex:1;min-width:180px"><label class="muted">存储目录</label>
             <input class="txt" id="crDir" placeholder="/community" style="margin:6px 0 12px;width:100%"></div>
-          <div style="flex:1;min-width:140px"><label class="muted">API 版本</label>
-            <select class="txt" id="crApiVer" style="margin:6px 0 12px;width:100%">
-              <option value="v4">v4（推荐）</option>
-              <option value="v3">v3（旧版）</option>
-            </select></div>
         </div>
         <div class="row" style="gap:8px;flex-wrap:wrap">
           <button class="btn" id="node2Test">测试连接</button>
@@ -555,33 +550,32 @@ async function renderSecurity(){
     const stEl = $('#node2State');
     if (stEl) stEl.innerHTML = s.cr_configured
       ? '<span class="badge ok">已配置（'+esc(s.cr_base||'')+'）</span>'
-      : (s.cr_base||s.cr_user ? '<span class="badge bad">配置不完整</span>' : '<span class="muted">未配置</span>');
+      : (s.cr_base ? '<span class="badge bad">缺少 refresh token</span>' : '<span class="muted">未配置</span>');
     if ($('#crBase')) {
       $('#crBase').value = s.cr_base||'';
-      $('#crUser').value = s.cr_user||'';
-      $('#crPass').value = '';
+      $('#crRefresh').value = '';           // 不回显已保存的 token
       $('#crDir').value = s.cr_dir||'/community';
-      $('#crApiVer').value = s.cr_api_ver||'v4';
     }
     const n2msg = $('#node2Msg');
     const setMsg = (t, err) => { if (n2msg) { n2msg.textContent = t||''; n2msg.style.color = err ? '#f87171' : 'var(--muted)'; } };
+    const n2body = () => {
+      const b = { cr_base: $('#crBase').value.trim(), cr_dir: $('#crDir').value.trim() };
+      const rt = $('#crRefresh').value.trim();
+      if (rt) b.cr_refresh = rt;   // 留空＝不修改已保存的 token
+      return b;
+    };
     $('#node2Save').onclick = async () => {
-      const body = { cr_base: $('#crBase').value.trim(), cr_user: $('#crUser').value.trim(), cr_dir: $('#crDir').value.trim(), cr_api_ver: $('#crApiVer').value };
-      const pw = $('#crPass').value;
-      if (pw) body.cr_pass = pw;   // 留空＝不改
       try {
-        await api('settings',{method:'POST',body});
-        setMsg('✓ 节点二配置已保存' + (pw ? '' : '（密码未修改）'));
+        await api('settings',{method:'POST',body:n2body()});
+        setMsg('✓ 节点二配置已保存');
         toast('已保存', 'ok'); renderSecurity();
       } catch(e){ setMsg('保存失败：'+e.message, true); toast(e.message,1); }
     };
     $('#node2Test').onclick = async () => {
       // 先保存再测试（使用页面当前填写的值）
-      const body = { cr_base: $('#crBase').value.trim(), cr_user: $('#crUser').value.trim(), cr_dir: $('#crDir').value.trim(), cr_api_ver: $('#crApiVer').value };
-      const pw = $('#crPass').value; if (pw) body.cr_pass = pw;
       setMsg('正在测试连接…');
       try {
-        await api('settings',{method:'POST',body});
+        await api('settings',{method:'POST',body:n2body()});
         const r = await api('node2/test',{method:'POST'});
         setMsg('✓ '+ (r.message||'连接成功'));
         toast('节点二连接成功','ok'); renderSecurity();
@@ -590,7 +584,7 @@ async function renderSecurity(){
     $('#node2Clear').onclick = async () => {
       if(!confirm('确定清除节点二全部配置？已上传到节点二的文件不会自动删除。')) return;
       try {
-        await api('settings',{method:'POST',body:{cr_base:'',cr_user:'',cr_pass:null,cr_dir:'/community',cr_api_ver:'v4'}});
+        await api('settings',{method:'POST',body:{cr_base:'',cr_refresh:null,cr_dir:'/community'}});
         setMsg('已清除节点二配置'); toast('已清除','ok'); renderSecurity();
       } catch(e){ setMsg('清除失败：'+e.message, true); toast(e.message,1); }
     };
