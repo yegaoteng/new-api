@@ -78,8 +78,12 @@ function parseAuthApiMap(raw) {
   for (const part of s.split(',')) {
     const [a, b] = part.split('=');
     const site = String(a || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, '');
-    const api  = String(b || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, '');
-    if (site && api) out.push({ site, api });
+    const api  = String(b || '').trim();
+    if (site && api) {
+      // 没写协议默认补 https，写了的保持原样
+      const apiUrl = /^https?:\/\//i.test(api) ? api : ('https://' + api);
+      out.push({ site, api: apiUrl });
+    }
   }
   return out;
 }
@@ -89,8 +93,8 @@ function authApiFor(c, host) {
   const h = String(host || '').toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, '');
   const hit = (c.authApiMap || []).find(x => x.site === h);
   if (hit) return hit.api;
-  // 兜底：取映射表里任意一个，或默认 PRISM_BASE
-  return (c.authApiMap && c.authApiMap[0] && c.authApiMap[0].api) || c.prismBase;
+  // 没命中就用兜底的 PRISM_BASE（域名白名单已挡住未知域名，这里主要防配置漏写）
+  return c.prismBase;
 }
 /* 回调地址：优先用 PRISM_REDIRECT_URI（若已配置且 host 匹配）；否则按当前域名动态生成 */
 function redirectFor(c, host, path) {
@@ -532,6 +536,9 @@ async function prismLogin(request, env, c) {
   const url = new URL(request.url);
   const host = url.hostname;
   const apiBase = authApiFor(c, host);
+  if (!apiBase || !/^https?:\/\//.test(apiBase)) {
+    return fail('Auth API 未配置或格式不正确（检查 AUTH_API_MAP / PRISM_BASE）', 503, 'auth_api_missing');
+  }
   const redirect = redirectFor(c, host, '/api/auth/prism/callback');
   const state = uid();
   await env.KV.put(`oauth_state:${state}`, JSON.stringify({ t: now(), redirect }), { expirationTtl: 300 });
@@ -564,6 +571,7 @@ async function prismCallback(request, env, c) {
   try { stateRedirect = String(JSON.parse(raw).redirect || ''); } catch {}
   const redirect = stateRedirect || redirectFor(c, url.hostname, '/api/auth/prism/callback');
   const apiBase = authApiFor(c, url.hostname);
+  if (!apiBase || !/^https?:\/\//.test(apiBase)) return go('err=auth_api_missing');
 
   try {
     const form = new URLSearchParams({
