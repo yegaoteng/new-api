@@ -408,6 +408,7 @@ html[data-theme="dark"] .detail .article{background:rgba(0,0,0,.12)}
 .np-fill.hot{background:linear-gradient(90deg,#f59e0b,#ef4444)}
 .np-off{margin-top:4px;font-size:11px;color:var(--muted)}
 .np-note{margin-top:4px;font-size:11.5px;color:var(--muted)}
+.np-pick.picked{padding:8px 10px;border:1px solid var(--primary);border-radius:10px;background:var(--primary-soft)}
 
 /* 已被管理员删除的模组占位 */
 .mod-deleted{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;
@@ -417,6 +418,22 @@ html[data-theme="dark"] .detail .article{background:rgba(0,0,0,.12)}
   border:1px solid rgba(239,68,68,.35);padding:6px 16px;border-radius:20px;letter-spacing:.5px}
 .mod-deleted .md-title{font-size:17px;font-weight:600}
 .mod-deleted .md-sub{font-size:13px;color:var(--muted);max-width:420px;line-height:1.7}
+
+/* 皮肤中心 */
+.skin-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:12px}
+.skin-card{border:1px solid var(--border);border-radius:12px;overflow:hidden;background:var(--card)}
+.skin-card img{width:100%;aspect-ratio:1;object-fit:contain;background:var(--hover);image-rendering:pixelated}
+.skin-card .skin-meta{padding:8px 10px}
+.skin-card .skin-meta b{display:block;font-size:13px;word-break:break-all}
+.skin-card .skin-meta small{color:var(--muted);font-size:11px}
+.skin-card .skin-ops{display:flex;gap:6px;padding:0 10px 10px}
+.viewer-row{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap}
+.viewer-box{flex:none;border:1px solid var(--border);border-radius:12px;background:var(--hover);overflow:hidden}
+.viewer-box canvas{display:block;cursor:grab;touch-action:none}
+.viewer-box canvas:active{cursor:grabbing}
+.viewer-side{flex:1;min-width:200px}
+.viewer-side .chk{display:flex;align-items:center;gap:7px;font-size:13px;margin-bottom:8px;cursor:pointer}
+@media(max-width:640px){.viewer-row{flex-direction:column}.viewer-box canvas{width:280px;height:326px}}
 
 /* 顶部导航「公告 / 关于」 */
 .nav-links{display:flex;gap:4px;align-items:center;margin-right:6px}
@@ -490,6 +507,14 @@ html[data-theme="dark"] .detail .article{background:rgba(0,0,0,.12)}
 .wrap{position:relative;z-index:1}
 .bg-stage{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;
   perspective:900px}
+
+/* 背景图：最底层铺满，半透明叠加，不遮五角星与圆弧 */
+.bg-photo{position:fixed;inset:0;z-index:0;pointer-events:none;
+  background:url('https://id5ymeymuqq5fk.1yunpan.com/1.jpg') center/cover no-repeat,
+    linear-gradient(180deg,var(--bg),var(--bg));
+  opacity:.16;filter:saturate(1.05)}
+html[data-theme="dark"] .bg-photo{opacity:.12}
+
 .bg-stage::after{content:'';position:absolute;inset:0;z-index:4;pointer-events:none;
   background:radial-gradient(ellipse at 50% 50%,transparent 65%,var(--bg) 100%);
   opacity:.3}
@@ -620,6 +645,7 @@ body.preview-mode .toast-wrap,
 body.preview-mode .top-progress,
 body.preview-mode .lightbox{display:none!important}
 body.preview-mode .bg-stage{z-index:0}
+body.preview-mode .bg-photo{opacity:.4}
 /* 预览时去掉背景的暗角遮罩，让背景完整铺满 */
 body.preview-mode .bg-stage::after{display:none}
 /* 右下角悬浮退出按钮 */
@@ -776,7 +802,8 @@ body.preview-mode .preview-exit{display:block}
 <body>
 
 <!-- 默认氛围背景（纯装饰，不拦截点击；图片挂了会自动回退成渐变圆） -->
-<div class="bg-stage" aria-hidden="true">
+<div class="bg-photo" id="bgPhoto" aria-hidden="true"></div>
+  <div class="bg-stage" aria-hidden="true">
   <div class="bg-glow g1"></div><div class="bg-glow g2"></div>
   <div class="bg-glow g3"></div><div class="bg-glow g4"></div>
   <div class="bg-glow g5"></div>
@@ -1294,6 +1321,7 @@ body.preview-mode .preview-exit{display:block}
 /* ---------------- 基础 ---------------- */
 const $ = s => document.querySelector(s);
 const state = {
+  uploadNode: '',
   boot: null, me: null, route: null, page: 1, q: '', build: '',
   postImages: [], modImage: '', modIntro: [], modFile: null,
   modLoaders: [], modDeps: [], postFormat: 'plain',
@@ -1510,6 +1538,7 @@ function navItems(){
     { k:'community', label:'社区', icon:ICON.home, hash:'#/community' },
     { k:'new',       label:'发布帖子', icon:ICON.plus, hash:'#/new' },
     { k:'mods',      label:'模组中心', icon:ICON.box, hash:'#/mods' },
+    { k:'skins',      label:'皮肤中心', icon:ICON.user, hash:'#/skins' },
     { k:'modnew',    label:'发布模组', icon:ICON.plus, hash:'#/mod/new' },
     { k:'me',        label:'个人中心', icon:ICON.user, hash:'#/me' },
   ];
@@ -1519,14 +1548,9 @@ function renderDrawer(){
   const cur = (state.route && state.route.name) || 'community';
   $('#drNav').innerHTML = navItems().map(it =>
     `<button class="dr-item ${cur === it.k ? 'active' : ''}" data-hash="${it.hash}">${it.icon}<span>${esc(it.label)}</span></button>`
-  ).join('') + (state.me
-    ? `<button class="dr-item" id="drLogout">${ICON.out}<span>退出登录</span></button>` : '');
+  ).join('');
+
   $('#drNav').querySelectorAll('[data-hash]').forEach(b => b.onclick = () => { closeDrawer(); go(b.dataset.hash); });
-  const lo = $('#drLogout');
-  if (lo) lo.onclick = async () => {
-    try { await api('/api/auth/logout', { method:'POST' }); } catch (_) {}
-    state.me = null; closeDrawer(); updateTop(); toast('已退出登录', 'ok'); go('#/community');
-  };
 }
 function setTopAvatar(u){
   const btn = $('#meBtn');
@@ -1928,6 +1952,7 @@ $('#filePicker').addEventListener('change', async e => {
       'Content-Type': isModFile ? 'application/octet-stream' : (f.type || 'application/octet-stream'),
       'X-File-Name': encodeURIComponent(f.name),
       'X-Upload-Kind': isModFile ? 'mod' : 'image',
+      'X-Upload-Node': (isModFile && state.uploadNode) ? state.uploadNode : '',
     };
     // 模组文件：按钮下方显示真实进度条
     if (isModFile) { state.modUploading = true; setModProgress(0, 0, f.size, f.name); }
@@ -2008,16 +2033,24 @@ async function refreshNodes(){
   try {
     const d = await api('/api/storage/nodes');
     const nodes = d.nodes || [];
-    box.innerHTML = '<div class="np-title">节点空间占用</div>' + nodes.map(n => {
+    box.innerHTML = '<div class="np-title">上传节点（点击选择）</div>' + nodes.map(n => {
       const pct = Math.max(0, Math.min(100, Number(n.pct) || 0));
       const hot = pct >= 90;
-      return `<div class="np-row${n.key === d.active ? ' active' : ''}">
-        <div class="np-head"><span>${esc(n.name)}${n.key === d.active ? ' · 下一个上传目标' : ''}</span>
+      const sel = state.uploadNode === n.key;
+      const auto = d.active === n.key;
+      return `<div class="np-row np-pick${sel ? ' picked' : ''}" data-node="${esc(n.key)}" style="cursor:pointer">
+        <div class="np-head"><span>${esc(n.name)}${n.online === false ? ' · 未配置' : ''}${auto ? ' · 默认' : ''}${sel ? ' · 本次使用' : ''}</span>
           <span class="np-pct${hot ? ' hot' : ''}">${pct.toFixed(1)}%</span></div>
         <div class="np-bar"><div class="np-fill${hot ? ' hot' : ''}" style="width:${pct}%"></div></div>
-        ${n.online ? '' : '<div class="np-off">未配置 / 离线</div>'}
       </div>`;
-    }).join('') + '<div class="np-note">节点满时会自动切换到另一节点</div>';
+    }).join('') + '<div class="np-note">不选则自动：默认节点满后切另一个；未配置/已满的节点不可选</div>';
+    box.querySelectorAll('.np-pick').forEach(el => el.onclick = () => {
+      const k = el.dataset.node;
+      const meta = (nodes.find(n => n.key === k) || {});
+      if (meta.online === false) { toast('该节点未配置', 'err'); return; }
+      state.uploadNode = (state.uploadNode === k ? '' : k);
+      refreshNodes();
+    });
   } catch (e) {
     box.innerHTML = '<div class="np-title">节点空间占用</div><div class="np-off">暂不可用</div>';
   }
@@ -2032,8 +2065,8 @@ function renderModFile(){
        <div class="up-actions">
          <button class="btn sm ghost" id="modFileRe">↻ 重新上传</button>
          <button class="btn sm danger" id="modFileDel">🗑 取消上传</button></div>
-       <div class="hint" style="margin-top:6px">删除已上传文件将从节点移除，并扣除 10 积分；发布之后不会扣除。</div>`
-    : '<div class="hint">未选择文件，发布后其他人只能看到模组信息，无法下载。</div>';
+       `
+    : '';
 
   // 取消上传：调用后端删除节点文件 + 扣 10 积分
   const cancel = async () => {
@@ -2461,11 +2494,13 @@ async function viewMod(id){
       <h1>${esc(m.name)}</h1>
       <div class="by">${avatarHtml(m.author)} <b>${userLink(m.author, m.author.displayName)}</b> · ${fmtTime(m.createdAt)}
         · 👁 ${fmtNum(m.views)} · ⬇ ${fmtNum(m.downloads || 0)}</div>
-      ${m.image ? `<div class="field" style="margin-top:16px"><label>封面图 <span class="hint" style="font-weight:400">· 点击可放大</span></label>
+      ${m.image ? `<div class="field" style="margin-top:16px"><label>封面图</label>
         <div class="gallery"><img src="${esc(m.image)}" alt="封面图" loading="lazy"></div></div>` : ''}
+      <div class="section" style="border-top:1px solid var(--line);padding-top:14px">
+        <button class="btn danger" id="logoutBtn">退出登录</button></div>
       <div class="article plain">${esc(m.summary)}</div>
       ${(m.introImages && m.introImages.length) ? `<div class="field" style="margin-top:20px">
-        <label>模组介绍图 <span class="hint" style="font-weight:400">· 共 ${m.introImages.length} 张，点击可放大查看</span></label>
+        <label>模组介绍图（共 ${m.introImages.length} 张）</label>
         <div class="gallery big">${m.introImages.map((u, i) =>
           `<img src="${esc(u)}" alt="介绍图 ${i + 1}" loading="lazy" class="item-in" style="animation-delay:${i * 55}ms">`).join('')}</div></div>` : ''}
       ${m.file ? `<div class="download-box"><span style="font-size:22px">📦</span>
@@ -2549,7 +2584,7 @@ async function viewModNew(editId){
         placeholder="介绍模组的功能、特色与使用方法…">${esc(edit ? edit.summary : '')}</textarea></div>
       <div class="field"><label>封面图（可选，模组中心列表显示）</label>
         <button class="btn sm" id="mAddImg">＋ 上传封面图</button>
-        <div class="hint" style="margin-top:6px">单张不超过 ${(state.boot&&state.boot.maxUploadMB)||10}MB，建议用清晰的横图；点击图片可放大。</div>
+        <div class="hint" style="margin-top:6px">单张不超过 ${(state.boot&&state.boot.maxUploadMB)||10}MB。</div>
         <div class="up-grid" id="modImageBox"></div></div>
       <div class="field"><label>模组介绍图（可选，最多 9 张）</label>
         <button class="btn sm" id="mAddIntro">＋ 上传介绍图</button>
@@ -2558,7 +2593,7 @@ async function viewModNew(editId){
       <div class="field"><label>模组文件（可选，选了就能下载）</label>
         <button class="btn sm" id="mAddFile">📦 选择 .jar / .zip / .mrpack</button>
         <div style="margin-top:10px" id="modFileBox"></div>
-        <div class="hint" style="margin-top:6px">单个不超过 ${(state.boot&&state.boot.maxModMB)||30}MB，上传完成后可取消上传或重新上传。</div>
+        <div class="hint" style="margin-top:6px">单个不超过 ${(state.boot&&state.boot.maxModMB)||30}MB。</div>
         <div class="quota-box" id="quotaBox"></div>
         <div class="node-panel" id="nodePanel"></div></div>
       <div class="field"><label>依赖模组（可选）</label>
@@ -2718,6 +2753,411 @@ async function renderMine(){
   } catch (e) { box.innerHTML = `<div class="hint">加载失败：${esc(e.message)}</div>`; }
 }
 
+/* ---------------- 皮肤 / 披风 3D 渲染 ----------------
+   纯 Canvas 2D + 自建 3D 投影（零依赖）：把皮肤 PNG 的各个面按立方体贴图绘制，
+   可拖动旋转；披风自动识别鞘翅（elytra）与披风两套贴图。 */
+const MC_PARTS = [
+  // [贴图x, 贴图y, 宽, 高, 立方体位置x,y,z, 尺寸w,h,d, 类型]
+  ['head',  'head',  8, 8, 8, 0, 12, 0,  8, 8, 8],
+  ['body',  'body', 20, 20, 8, 0, 0, 0,  8, 12, 4],
+  ['armR',  'armR', 44, 20, 4, -6, 10, 0, 4, 12, 4],
+  ['armL',  'armL', 36, 52, 4, 6, 10, 0,  4, 12, 4],
+  ['legR',  'legR', 4, 20, 4, -2, -12, 0, 4, 12, 4],
+  ['legL',  'legL', 20, 52, 4, 2, -12, 0,  4, 12, 4],
+];
+const MC_FACES = [
+  // 每个方块的 6 个面：[贴图u, 贴图v, 面宽, 面高, 3D法线, 切点u, 切点v]
+  { n: [0, 0, -1], u: [1, 0, 0],  v: [0, 1, 0],  f: [[0, 0], [8, 0], [8, 8], [0, 8]] },
+  { n: [0, 0, 1],  u: [-1, 0, 0], v: [0, 1, 0],  f: [[8, 0], [0, 0], [0, 8], [8, 8]] },
+  { n: [-1, 0, 0], u: [0, 0, 1],  v: [0, 1, 0],  f: [[0, 0], [8, 0], [8, 8], [0, 8]] },
+  { n: [1, 0, 0],  u: [0, 0, -1], v: [0, 1, 0],  f: [[0, 0], [8, 0], [8, 8], [0, 8]] },
+  { n: [0, 1, 0],  u: [1, 0, 0],  v: [0, 0, 1],  f: [[0, 0], [8, 0], [8, 8], [0, 8]] },
+  { n: [0, -1, 0], u: [1, 0, 0],  v: [0, 0, -1],f: [[0, 0], [8, 0], [8, 8], [0, 8]] },
+];
+
+/* 从皮肤图里取某个部件的贴图区域（64x64 标准布局） */
+function mcPartRegion(kind) {
+  switch (kind) {
+    case 'head':  return { x: 0, y: 0, w: 32, h: 16, parts: { head: [0, 0], headBack: [8, 8], headSide: [0, 8] } };
+    case 'body':  return { x: 16, y: 16, w: 24, h: 16 };
+    case 'armR':  return { x: 40, y: 16, w: 16, h: 16 };
+    case 'armL':  return { x: 32, y: 48, w: 16, h: 16 };
+    case 'legR':  return { x: 0, y: 16, w: 16, h: 16 };
+    case 'legL':  return { x: 16, y: 48, w: 16, h: 16 };
+    default: return null;
+  }
+}
+
+/* 创建 3D 皮肤渲染器 */
+function createSkinRenderer(canvas, img, opts = {}) {
+  const ctx = canvas.getContext('2d');
+  let yaw = opts.yaw || -0.6, pitch = opts.pitch || -0.15, dist = opts.dist || 62, auto = true;
+  let dragging = false, lx = 0, ly = 0, raf = 0;
+  const scale = opts.scale || 3.1;
+
+  function rot(p, ry, rx) {
+    // 绕 Y 轴
+    let x = p[0] * Math.cos(ry) + p[2] * Math.sin(ry);
+    let z = -p[0] * Math.sin(ry) + p[2] * Math.cos(ry);
+    let y = p[1];
+    // 绕 X 轴
+    const y2 = y * Math.cos(rx) - z * Math.sin(rx);
+    const z2 = y * Math.sin(rx) + z * Math.cos(rx);
+    return [x, y2, z2];
+  }
+  function proj(p) {
+    return [canvas.width / 2 + p[0] * scale, canvas.height / 2 + p[1] * scale, p[2]];
+  }
+
+  function drawBox(cube, img, region) {
+    // cube: {pos:[x,y,z], size:[w,h,d], faces:{front,back,left,right,top,bottom}} 每面是 [u,v] 起点
+    const [cx, cy, cz] = cube.pos, [w, h, d] = cube.size;
+    const hx = w / 2, hy = h / 2, hz = d / 2;
+    const corners = {
+      '000': [-hx, -hy, -hz], '100': [hx, -hy, -hz], '110': [hx, hy, -hz], '010': [-hx, hy, -hz],
+      '001': [-hx, -hy, hz], '101': [hx, -hy, hz], '111': [hx, hy, hz], '011': [-hx, hy, hz],
+    };
+    const quads = [
+      { n: [0, 0, -1], keys: ['000', '100', '110', '010'], uv: cube.faces.back },
+      { n: [0, 0, 1],  keys: ['101', '001', '011', '111'], uv: cube.faces.front },
+      { n: [-1, 0, 0], keys: ['001', '000', '010', '011'], uv: cube.faces.left },
+      { n: [1, 0, 0],  keys: ['100', '101', '111', '110'], uv: cube.faces.right },
+      { n: [0, 1, 0],  keys: ['010', '110', '111', '011'], uv: cube.faces.top },
+      { n: [0, -1, 0], keys: ['000', '001', '101', '100'], uv: cube.faces.bottom },
+    ];
+    const polys = [];
+    for (const q of quads) {
+      const pts = q.keys.map(k => {
+        const c = corners[k];
+        return rot([c[0] + cx, c[1] + cy, c[2] + cz], yaw, pitch);
+      });
+      // 背面剔除（屏幕空间叉积）
+      const [a, b, c2] = [pts[0], pts[1], pts[2]];
+      const cross = (b[0] - a[0]) * (c2[1] - a[1]) - (b[1] - a[1]) * (c2[0] - a[0]);
+      if (cross <= 0) continue;
+      polys.push({ pts, uv: q.uv, depth: (pts[0][2] + pts[1][2] + pts[2][2]) / 3 });
+    }
+    polys.sort((a, b) => a.depth - b.depth);
+    for (const p of polys) {
+      const sp = p.pts.map(pp => proj(pp));
+      // 面的 UV：4 个顶点对应贴图的 4 个角
+      const uvCorners = [[0, 0], [8, 0], [8, 8], [0, 8]];
+      const [u0, v0] = p.uv;
+      const texW = 8, texH = 8;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(sp[0][0], sp[0][1]);
+      for (let i = 1; i < sp.length; i++) ctx.lineTo(sp[i][0], sp[i][1]);
+      ctx.closePath();
+      ctx.clip();
+      // 用仿射变换把贴图贴到四边形（近似：取前三点）
+      const t0 = [u0, v0], t1 = [u0 + texW, v0], t2 = [u0 + texW, v0 + texH];
+      const src0 = [t0[0], t0[1]], src1 = [t1[0], t1[1]], src2 = [t2[0], t2[1]];
+      const d0 = [sp[0][0], sp[0][1]], d1 = [sp[1][0], sp[1][1]], d2 = [sp[2][0], sp[2][1]];
+      const den = (src1[0] - src0[0]) * (src2[1] - src0[1]) - (src2[0] - src0[0]) * (src1[1] - src0[1]);
+      if (Math.abs(den) > 0.0001) {
+        const a11 = ((d1[0] - d0[0]) * (src2[1] - src0[1]) - (d2[0] - d0[0]) * (src1[1] - src0[1])) / den;
+        const a12 = ((d2[0] - d0[0]) * (src1[0] - src0[0]) - (d1[0] - d0[0]) * (src2[0] - src0[0])) / den;
+        const a21 = ((d1[1] - d0[1]) * (src2[1] - src0[1]) - (d2[1] - d0[1]) * (src1[1] - src0[1])) / den;
+        const a22 = ((d2[1] - d0[1]) * (src1[0] - src0[0]) - (d1[1] - d0[1]) * (src2[0] - src0[0])) / den;
+        const dx = d0[0] - a11 * src0[0] - a12 * src0[1];
+        const dy = d0[1] - a21 * src0[0] - a22 * src0[1];
+        ctx.setTransform(a11, a21, a12, a22, dx, dy);
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(img, 0, 0);
+      }
+      ctx.restore();
+    }
+  }
+
+  function buildCubes(skinImg, capeImg, wearCape) {
+    const cubes = [];
+    const mk = (kind) => {
+      const r = mcPartRegion(kind);
+      if (!r) return null;
+      const u = r.parts ? r.parts : null;
+      const base = (kind === 'head') ? [0, 0] : (kind === 'body') ? [16, 16] : null;
+      let parts = u;
+      if (!parts) {
+        const reg = { head: [0, 0], body: [16, 16], armR: [40, 16], armL: [32, 48], legR: [0, 16], legL: [16, 48] }[kind];
+        parts = {
+          front: [reg[0] + 8, reg[1] + 8], back: [reg[0] + 24, reg[1] + 8],
+          left: [reg[0], reg[1] + 8], right: [reg[0] + 16, reg[1] + 8],
+          top: [reg[0] + 8, reg[1]], bottom: [reg[0] + 16, reg[1]],
+        };
+      }
+      return parts;
+    };
+    const defs = [
+      { kind:'head', pos:[0, 12, 0], size:[8, 8, 8] },
+      { kind:'body', pos:[0, 0, 0], size:[8, 12, 4] },
+      { kind:'armR', pos:[-6, 10, 0], size:[4, 12, 4] },
+      { kind:'armL', pos:[6, 10, 0], size:[4, 12, 4] },
+      { kind:'legR', pos:[-2, -12, 0], size:[4, 12, 4] },
+      { kind:'legL', pos:[2, -12, 0], size:[4, 12, 4] },
+    ];
+    for (const d of defs) {
+      const faces = mk(d.kind);
+      if (faces) cubes.push({ pos:d.pos, size:d.size, faces });
+    }
+    return cubes;
+  }
+
+  const o = { capeImg: opts.capeImg || null, elytraImg: opts.elytraImg || null, wearCape: !!opts.wearCape, wearElytra: !!opts.wearElytra };
+  function render() {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const cubes = buildCubes(img, o.capeImg, o.wearCape);
+    for (const c of cubes) drawBox(c, img);
+    if (o.capeImg && o.wearCape) drawCape(o.capeImg);
+    if (o.elytraImg && o.wearElytra) drawElytra(o.elytraImg);
+  }
+  function drawCape(capeImg) {
+    const w = 8, h = 12;
+    const pts3 = [
+      [-4, 8, -2.2], [4, 8, -2.2], [4, -4, -2.6], [-4, -4, -2.6],
+    ];
+    const pts = pts3.map(p => rot(p, yaw, pitch)).map(p => proj(p));
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.closePath();
+    ctx.clip();
+    const u = capeImg.width >= 64 ? 22 : 0, v = capeImg.height >= 32 ? 1 : 0;
+    ctx.setTransform(scale, 0, 0, scale, pts[0][0] - u * scale, pts[0][1] - v * scale);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(capeImg, 0, 0);
+    ctx.restore();
+  }
+  function drawElytra(imgE) {
+    const pts3 = [
+      [-4.5, 7, -1], [4.5, 7, -1], [6, -1, -4], [-6, -1, -4],
+    ];
+    const pts = pts3.map(p => rot(p, yaw, pitch)).map(p => proj(p));
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.closePath();
+    ctx.clip();
+    const u = imgE.width >= 64 ? 24 : 0, v = imgE.height >= 32 ? 1 : 0;
+    ctx.setTransform(scale, 0, 0, scale, pts[0][0] - u * scale, pts[0][1] - v * scale);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(imgE, 0, 0);
+    ctx.restore();
+  }
+
+  function loop() {
+    if (auto) yaw += 0.006;
+    render();
+    raf = requestAnimationFrame(loop);
+  }
+  function start() { if (!raf) loop(); }
+  function stop() { cancelAnimationFrame(raf); raf = 0; }
+
+  canvas.addEventListener('pointerdown', e => {
+    dragging = true; lx = e.clientX; ly = e.clientY; auto = false;
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener('pointermove', e => {
+    if (!dragging) return;
+    yaw += (e.clientX - lx) * 0.012;
+    pitch = Math.max(-1.2, Math.min(1.2, pitch + (e.clientY - ly) * 0.008));
+    lx = e.clientX; ly = e.clientY;
+    render();
+  });
+  canvas.addEventListener('pointerup', e => { dragging = false; });
+  canvas.addEventListener('pointerleave', () => { dragging = false; });
+
+  return { start, stop, render, opts: o, setYaw: v => { yaw = v; }, getYaw: () => yaw, toggleAuto: () => { auto = !auto; } };
+}
+
+/* 披风图解析：自动区分鞘翅(elytra) 与 普通披风
+   标准 64x64 披风图：披风在 x=22..46，普通披风 y=1..23；鞘翅在 x=24..48, y=1..23 */
+function parseCapeImage(img) {
+  const W = img.width, H = img.height;
+  if (W < 32 || H < 32) return { elytra: false, w: W, h: H };
+  // 鞘翅贴图在右侧（x>=32 且有内容），普通披风在左侧
+  const isElytra = W >= 64;
+  return { elytra: isElytra, w: W, h: H };
+}
+
+/* 视图：皮肤中心 */
+async function viewSkins(){
+  if (!needLogin()) return;
+  $('#app').innerHTML = loadingHtml('加载中…');
+  let d;
+  try { d = await api('/api/skins?scope=mine'); }
+  catch (e) { $('#app').innerHTML = `<div class="card empty">${esc(e.message)}</div>`; return; }
+  const items = d.items || [];
+  const skinItems = items.filter(x => x.kind === 'skin');
+  const capeItems = items.filter(x => x.kind === 'cape');
+
+  $('#app').innerHTML = `
+    <div class="page-head"><h1>皮肤中心</h1>
+      <span class="sub">皮肤 3D 预览 · 披风自动解析鞘翅</span>
+      <span class="spacer"></span>
+      <button class="btn primary sm" id="addSkin">上传皮肤</button>
+      <button class="btn sm" id="addCape">上传披风</button></div>
+    <div class="card" style="padding:16px">
+      <div class="seg" style="margin-bottom:14px">
+        <button class="on" data-tab="skin">皮肤（${skinItems.length}）</button>
+        <button data-tab="cape">披风（${capeItems.length}）</button>
+      </div>
+      <div id="skinList"></div>
+    </div>
+    <div class="card" style="padding:16px">
+      <h3 style="margin:0 0 10px">3D 预览</h3>
+      <div class="hint" style="margin-bottom:10px">拖动可旋转；皮肤与披风可同时穿戴。</div>
+      <div class="viewer-row">
+        <div class="viewer-box"><canvas id="previewCanvas" width="360" height="420"></canvas></div>
+        <div class="viewer-side">
+          <div class="field"><label>当前皮肤</label><select class="input" id="selSkin"></select></div>
+          <div class="field"><label>当前披风</label><select class="input" id="selCape"></select></div>
+          <label class="chk"><input type="checkbox" id="wearCape"> 穿戴披风</label>
+          <label class="chk"><input type="checkbox" id="wearElytra"> 穿戴鞘翅</label>
+          <div class="row" style="gap:8px;margin-top:10px">
+            <button class="btn sm" id="rotL">← 左转</button>
+            <button class="btn sm" id="rotR">右转 →</button>
+            <button class="btn sm" id="autoRot">自动旋转</button>
+          </div>
+          <div class="hint" style="margin-top:12px">默认使用史蒂夫皮肤作为底模，穿戴后可直接查看效果。</div>
+        </div>
+      </div>
+    </div>`;
+
+  $('#addSkin').onclick = () => skinUploadDialog('skin');
+  $('#addCape').onclick = () => skinUploadDialog('cape');
+  $$('#app [data-tab]').forEach(b => b.onclick = () => {
+    $$('#app [data-tab]').forEach(x => x.classList.toggle('on', x === b));
+    renderSkinList(b.dataset.tab);
+  });
+  renderSkinList('skin');
+
+  // 3D 预览
+  const canvas = $('#previewCanvas');
+  const selSkin = $('#selSkin'), selCape = $('#selCape');
+  selSkin.innerHTML = '<option value="">默认史蒂夫</option>' +
+    skinItems.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
+  selCape.innerHTML = '<option value="">无</option>' +
+    capeItems.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
+
+  const STEVEN = 'https://raw.githubusercontent.com/InventivetalentDev/minecraft-assets/1.20.4/assets/minecraft/textures/entity/steve.png';
+  let renderer = null, skinImg = null, capeImg = null, elytraImg = null;
+  const loadImg = (url) => new Promise((res, rej) => {
+    if (!url) return res(null);
+    const im = new Image();
+    im.crossOrigin = 'anonymous';
+    im.onload = () => res(im);
+    im.onerror = () => res(null);
+    im.src = url;
+  });
+
+  async function refreshPreview(){
+    const sUrl = selSkin.value ? (skinItems.find(x => x.id === selSkin.value) || {}).url : null;
+    const cItem = selCape.value ? capeItems.find(x => x.id === selCape.value) : null;
+    skinImg = await loadImg(sUrl || STEVEN) || await loadImg(STEVEN);
+    capeImg = cItem ? await loadImg(cItem.url) : null;
+    elytraImg = cItem ? await loadImg(cItem.url) : null;
+    if (!renderer) {
+      renderer = createSkinRenderer(canvas, skinImg, {
+        capeImg, elytraImg, wearCape: $('#wearCape').checked, wearElytra: $('#wearElytra').checked,
+      });
+      renderer.start();
+    } else {
+      renderer.opts = { capeImg, elytraImg, wearCape: $('#wearCape').checked, wearElytra: $('#wearElytra').checked };
+      renderer.render();
+    }
+  }
+  selSkin.onchange = refreshPreview;
+  selCape.onchange = refreshPreview;
+  $('#wearCape').onchange = refreshPreview;
+  $('#wearElytra').onchange = refreshPreview;
+  $('#rotL').onclick = () => { if (renderer) { renderer.setYaw(renderer.getYaw() - 0.35); renderer.render(); } };
+  $('#rotR').onclick = () => { if (renderer) { renderer.setYaw(renderer.getYaw() + 0.35); renderer.render(); } };
+  $('#autoRot').onclick = () => { if (renderer) renderer.toggleAuto(); };
+  refreshPreview();
+
+  function renderSkinList(tab){
+    const box = $('#skinList'); if (!box) return;
+    const list = tab === 'cape' ? capeItems : skinItems;
+    if (!list.length) { box.innerHTML = '<div class="hint">还没有内容，点右上角上传。</div>'; return; }
+    box.innerHTML = `<div class="skin-grid">${list.map(x => `
+      <div class="skin-card">
+        <img src="${esc(x.url)}" alt="" loading="lazy">
+        <div class="skin-meta"><b>${esc(x.name)}</b>
+          <small>${fmtSize(x.size)} · 消耗 ${x.cost} 积分</small></div>
+        <div class="skin-ops">
+          <button class="btn sm" data-dl="${esc(x.id)}" data-url="${esc(x.url)}" data-name="${esc(x.name)}">下载</button>
+          <button class="btn sm danger" data-del="${esc(x.id)}">删除</button>
+        </div>
+      </div>`).join('')}</div>`;
+    $$('#skinList [data-dl]').forEach(b => b.onclick = () => {
+      const a = document.createElement('a');
+      a.href = b.dataset.url; a.download = b.dataset.name || 'skin.png'; a.target = '_blank';
+      document.body.appendChild(a); a.click(); a.remove();
+    });
+    $$('#skinList [data-del]').forEach(b => b.onclick = async () => {
+      if (!confirm('确定删除？')) return;
+      try { await api('/api/skins/' + b.dataset.del, { method:'POST' }); toast('已删除', 'ok'); viewSkins(); }
+      catch (e) { toast(e.message, 'err'); }
+    });
+  }
+}
+
+/* 皮肤 / 披风上传弹窗：支持上传 PNG 或粘贴直链 */
+async function skinUploadDialog(kind){
+  const isSkin = kind === 'skin';
+  const mult = isSkin ? 25 : 15;
+  const v = await openModal(`<h3>${isSkin ? '上传皮肤' : '上传披风'}</h3>
+    <p class="desc">皮肤 64×64、披风 64×32（PNG）。积分消耗为模组的 ${mult} 倍。</p>
+    <div class="field"><label>名称</label><input class="input" id="skName" placeholder="${isSkin ? '我的皮肤' : '我的披风'}"></div>
+    <div class="field"><label>方式</label>
+      <div class="seg" style="width:100%">
+        <button class="on" data-mode="upload" style="flex:1">上传文件</button>
+        <button data-mode="link" style="flex:1">直链</button>
+      </div></div>
+    <div id="skUpload">
+      <div class="field"><label>PNG 文件（最大 2MB）</label><input class="input" type="file" id="skFile" accept="image/png"></div>
+    </div>
+    <div id="skLink" class="hide">
+      <div class="field"><label>PNG 直链</label><input class="input" id="skUrl" placeholder="https://.../skin.png"></div>
+    </div>
+    <div class="modal-actions"><button class="btn" id="skCancel">取消</button><button class="btn primary" id="skOk">上传</button></div>`);
+  if (v !== 'submit') return;
+  let mode = 'upload';
+  const up = $('#skUpload'), lk = $('#skLink');
+  $('#modalBox').querySelectorAll('[data-mode]').forEach(b => b.onclick = () => {
+    mode = b.dataset.mode;
+    $('#modalBox').querySelectorAll('[data-mode]').forEach(x => x.classList.toggle('on', x === b));
+    up.classList.toggle('hide', mode !== 'upload');
+    lk.classList.toggle('hide', mode !== 'link');
+  });
+  const body = { kind, name: ($('#skName').value || '').trim(), source: mode };
+  if (mode === 'link') {
+    body.url = ($('#skUrl').value || '').trim();
+    if (!body.url) { toast('请填写直链', 'err'); return; }
+  } else {
+    const f = $('#skFile').files && $('#skFile').files[0];
+    if (!f) { toast('请选择文件', 'err'); return; }
+    if (f.size > 2 * 1024 * 1024) { toast('文件不能超过 2MB', 'err'); return; }
+    body.data = await new Promise((res, rej) => {
+      const r = new FileReader();
+      r.onload = () => res(String(r.result).split(',')[1] || '');
+      r.onerror = rej;
+      r.readAsDataURL(f);
+    });
+  }
+  try {
+    const r = await api('/api/skins/upload', { method:'POST', body });
+    toast(`上传成功，消耗 ${r.cost} 积分`, 'ok');
+    state.me && (state.me.points = r.points);
+    updateTop();
+    go('#/skins'); renderRoute();
+  } catch (e) { toast(e.message, 'err'); }
+}
+
 /* ---------------- 视图：个人中心 ---------------- */
 async function viewMe(){
   if (!needLogin()) return;
@@ -2748,6 +3188,7 @@ async function viewMe(){
             <button class="btn sm" id="pickAvatar">上传</button></div>
           <div class="hint" style="margin-top:5px">也可直接粘贴图片链接。</div></div>
         <button class="btn primary" id="saveProfile">保存资料</button></div>
+      <div class="section" style="border-top:1px solid var(--line);padding-top:14px"><h3>皮肤 / 披风</h3><div class="hint" style="margin-bottom:10px">上传皮肤或披风，3D 预览、支持直链。</div><button class="btn" id="gotoSkins">进入皮肤中心</button></div>
       <div class="section" style="border-top:1px solid var(--line);padding-top:14px"><h3>每日签到</h3>
         <div class="hint" id="ptHint" style="margin-bottom:8px">加载中…</div>
         <button class="btn primary" id="checkinBtn" disabled>签到领积分</button></div>
@@ -2770,6 +3211,16 @@ async function viewMe(){
       <div class="hint" style="margin-bottom:10px">这里可以直接修改已发布的帖子与模组信息。</div>
       <div id="mineBox">${loadingHtml('加载中…')}</div></div>`;
   renderMine();
+  // 退出登录（个人中心底部）
+  const loBtn = $('#logoutBtn');
+  if (loBtn) loBtn.onclick = async () => {
+    if (!confirm('确定退出登录？')) return;
+    try { await api('/api/auth/logout', { method:'POST' }); } catch (_) {}
+    state.me = null; updateTop(); toast('已退出登录', 'ok'); go('#/community');
+  };
+  // 皮肤中心入口
+  const gs = $('#gotoSkins');
+  if (gs) gs.onclick = () => go('#/skins');
   // 每日签到：加载积分状态并绑定点击
   (async () => {
     const hint = $('#ptHint'), btn = $('#checkinBtn');
@@ -2922,6 +3373,7 @@ function renderAuthBody(){
 function parseRoute(){
   const h = location.hash.replace(/^#\/?/, '').split('?')[0] || 'community';
   const [a, b, c] = h.split('/');
+  if (a === 'skins') return { name:'skins' };
   if (a === 'post' && b && c === 'edit') return { name:'postedit', id:b };
   if (a === 'post' && b) return { name:'post', id:b };
   if (a === 'new') return { name:'new' };
@@ -2952,6 +3404,7 @@ async function renderRoute(){
     else if (r.name === 'modnew') await viewModNew();
     else if (r.name === 'modedit') await viewModNew(r.id);
     else if (r.name === 'me') await viewMe();
+    else if (r.name === 'skins') await viewSkins();
     else if (r.name === 'user') await viewUser(r.id);
     else viewLogin();
   } catch (e) {

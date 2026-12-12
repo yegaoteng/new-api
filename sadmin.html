@@ -132,7 +132,7 @@ input.txt{width:100%;padding:9px 13px;border-radius:9px;border:1px solid var(--l
   <div class="topbar">
     <span class="brand">🛠 xfan社区 · 后台</span>
     <span class="spacer"></span>
-    <button id="logoutBtn">退出</button>
+    <span class="muted" style="font-size:12px">退出请前往前台个人中心</span>
   </div>
   <div class="body">
     <div class="side" id="side">
@@ -140,6 +140,7 @@ input.txt{width:100%;padding:9px 13px;border-radius:9px;border:1px solid var(--l
       <div class="item" data-nav="users"><span class="ic">👥</span>用户管理</div>
       <div class="item" data-nav="posts"><span class="ic">📝</span>帖子管理</div>
       <div class="item" data-nav="mods"><span class="ic">🧩</span>模组管理</div>
+      <div class="item" data-nav="nodefiles"><span class="ic">🗄️</span>节点文件</div>
       <div class="item" data-nav="announce"><span class="ic">📢</span>公告设置</div>
       <div class="item" data-nav="security"><span class="ic">🛡</span>安全设置</div>
     </div>
@@ -217,7 +218,7 @@ function nav(name){
   $$('#side .item').forEach(el => el.classList.toggle('on', el.dataset.nav===name));
   $('#main').innerHTML = '<div class="empty">加载中…</div>';
   ({dashboard:renderDashboard,users:renderUsers,posts:renderPosts,mods:renderMods,
-    announce:renderAnnounce,security:renderSecurity}[name]||renderDashboard)();
+    nodefiles:renderNodeFiles,announce:renderAnnounce,security:renderSecurity}[name]||renderDashboard)();
 }
 
 /* ---------- 概览 ---------- */
@@ -226,11 +227,13 @@ async function renderDashboard(){
     const d = await api('stats');
     const nodeRows = (d.nodes||[]).map(n=>{
       const pct=Math.min(100,n.pct||0);
+      const over = pct>=100;
       return `<div style="margin-bottom:14px">
         <div class="row" style="margin-bottom:6px"><b>${esc(n.name)}</b>
           <span class="muted">${n.online?'在线':'未配置'}</span>
-          <span class="grow"></span><span class="muted">${pct.toFixed(1)}%</span></div>
-        <div class="progress ${pct>=90?'warn':''}"><i style="width:${pct}%"></i></div></div>`;
+          ${over?'<span class="badge bad">已超出容量上限</span>':''}
+          <span class="grow"></span><span class="muted">${fmtBytes(n.used||0)} / ${fmtBytes(n.cap||0)} · ${pct.toFixed(1)}%</span></div>
+        <div class="progress ${pct>=90?'warn':''}"><i style="width:${Math.min(100,pct)}%"></i></div></div>`;
     }).join('');
     $('#main').innerHTML = `
       <h2 class="page-title">信息概览</h2>
@@ -360,6 +363,32 @@ async function editPost(id){
   }catch(e){ toast(e.message,1); }
 }
 
+/* ---------- 节点文件 ---------- */
+let nfNode='n1', nfCat='all';
+const NF_TABS=[['all','全部'],['image','图片'],['mod','模组'],['skin','皮肤/披风'],['other','其他']];
+async function renderNodeFiles(){
+  let d={items:[]};
+  try{ d = await api('nodefiles?node='+nfNode+'&cat='+nfCat); }catch(e){ $('#main').innerHTML='<div class="empty">'+esc(e.message)+'</div>'; return; }
+  const kindName = k => k==='image'?'图片':k==='mod'?'模组':k==='skin'?'皮肤/披风':'其他';
+  const rows=(d.items||[]).map(f=>'<tr><td>'+esc(f.name)+'</td>'
+    +'<td class="muted">'+kindName(f.kind)+'</td>'
+    +'<td class="muted">'+fmtBytes(f.size)+'</td></tr>').join('');
+  const tabBtns = NF_TABS.map(t=>'<button class="btn '+(nfCat===t[0]?'pri':'')+'" data-cat="'+t[0]+'">'+t[1]+'</button>').join('');
+  $('#main').innerHTML=''
+    +'<h2 class="page-title">节点文件</h2>'
+    +'<p class="page-sub">共 '+(d.items||[]).length+' 个文件 · 合计 '+fmtBytes(d.total||0)+'</p>'
+    +'<div class="toolbar">'
+    +'  <button class="btn '+(nfNode==='n1'?'pri':'')+'" data-node="n1">节点一（B2）</button>'
+    +'  <button class="btn '+(nfNode==='n2'?'pri':'')+'" data-node="n2">节点二（Cloudreve）</button>'
+    +'</div>'
+    +'<div class="toolbar">'+tabBtns+'</div>'
+    +'<div class="card" style="padding:6px 12px"><table>'
+    +'<thead><tr><th>文件</th><th>分类</th><th>大小</th></tr></thead>'
+    +'<tbody>'+(rows||'<tr><td colspan="3" class="empty">暂无文件</td></tr>')+'</tbody></table></div>';
+  $$('#main [data-node]').forEach(b=>b.onclick=()=>{ nfNode=b.dataset.node; renderNodeFiles(); });
+  $$('#main [data-cat]').forEach(b=>b.onclick=()=>{ nfCat=b.dataset.cat; renderNodeFiles(); });
+}
+
 /* ---------- 模组 ---------- */
 let modPage=1, modQ='';
 async function renderMods(){
@@ -369,8 +398,7 @@ async function renderMods(){
       <tr>
         <td><b>${esc(p.name)}</b><div class="muted">@${esc(p.username||'')}</div></td>
         <td>${p.views||0}</td><td>${p.downloads||0}</td><td>${fmtBytes(p.file_size)}</td>
-        <td>${p.status==='normal'?'<span class="badge ok">正常</span>':
-             p.status==='removed'?'<span class="badge bad">已删除(管理员)</span>':'<span class="badge bad">'+esc(p.status)+'</span>'}</td>
+        <td>${p.status==='normal'?'<span class="badge ok">正常</span>':'<span class="badge bad">删除</span>'}</td>
         <td class="muted">${fmtTime(p.created_at)}</td>
         <td style="white-space:nowrap">
           <button class="btn sm" data-medit="${p.id}">查看</button>

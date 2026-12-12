@@ -60,8 +60,8 @@ const cfg = (env) => ({
   nodeSwitchPct:  clamp(parseInt(env.NODE_SWITCH_PCT || '98', 10), 50, 100),
 
   // ---------- 积分 → 存储空间换算 ----------
-  // 1 积分可兑换的基础空间（字节/分）：默认 1 积分 = 1MB
-  pointsPerMB:    Math.max(0, parseFloat(env.POINTS_PER_MB || '1') || 1),      // 每 MB 需要多少积分
+  // 1250 积分可兑换 1MB（即 1250 积分 = 1MB，默认）
+  pointsPerMB:    Math.max(0, parseFloat(env.POINTS_PER_MB || '1250') || 1250),  // 每 MB 需要多少积分
   baseQuotaMB:    Math.max(0, parseInt(env.BASE_QUOTA_MB || '0', 10) || 0),    // 每位用户的基础额度
   cancelPenalty:  Math.max(0, parseInt(env.CANCEL_PENALTY_POINTS || '10', 10) || 0), // 未发布取消罚分
 
@@ -245,6 +245,15 @@ async function ensureOtherColumns(env, force = false) {
        created_at INTEGER NOT NULL DEFAULT 0)`,
     `CREATE TABLE IF NOT EXISTS visits (
        date TEXT PRIMARY KEY, count INTEGER NOT NULL DEFAULT 0)`,
+    `CREATE TABLE IF NOT EXISTS skins (
+       id TEXT PRIMARY KEY, user_id TEXT NOT NULL DEFAULT '',
+       kind TEXT NOT NULL DEFAULT 'skin',          -- skin | cape
+       name TEXT NOT NULL DEFAULT '',
+       url TEXT NOT NULL DEFAULT '', key TEXT NOT NULL DEFAULT '', node TEXT NOT NULL DEFAULT 'n1',
+       size INTEGER NOT NULL DEFAULT 0,
+       source TEXT NOT NULL DEFAULT 'upload',      -- upload | link
+       cost INTEGER NOT NULL DEFAULT 0,
+       created_at INTEGER NOT NULL DEFAULT 0)`,
   ];
   for (const sql of DDL) {
     try { await env.DB.prepare(sql).run(); } catch (e) { result.note += `建表失败:${String(e).slice(0, 60)};`; }
@@ -704,6 +713,86 @@ function safeProxyUrl(c, u) {
   const base = `${c.publicBase}${c.proxyAlias}/`;
   return typeof u === 'string' && u.startsWith(base) && u.length < 600 && !u.includes('\n') ? u : '';
 }
+
+/* B2/S3 GET/DELETE 等通用签名请求（SigV4，零依赖） */
+async function b2Signed(c, method, key, extraHeaders = {}) {
+  const region = c.b2Region || deriveRegion(c.b2Endpoint);
+  const host = `${c.b2Bucket}.${c.b2Endpoint}`;
+  const canonicalUri = '/' + key.split('/').map(awsEncode).join('/');
+  const iso = new Date().toISOString();
+  const amzDate = iso.replace(/[:-]|\.\d{3}/g, '');
+  const dateStamp = amzDate.slice(0, 8);
+  const emptyHash = await sha256Hex(new Uint8Array(0));
+  const headers = { host, 'x-amz-content-sha256': emptyHash, 'x-amz-date': amzDate, ...extraHeaders };
+  const signedNames = Object.keys(headers).sort();
+  const canonicalHeaders = signedNames.map(n => `${n}:${String(headers[n]).trim()}\n`).join('');
+  const signedHeaders = signedNames.join(';');
+  const canonicalRequest = [method, canonicalUri, '', canonicalHeaders, signedHeaders, emptyHash].join('\n');
+  const scope = `${dateStamp}/${region}/s3/aws4_request`;
+  const stringToSign = ['AWS4-HMAC-SHA256', amzDate, scope,
+    await sha256Hex(new TextEncoder().encode(canonicalRequest))].join('\n');
+  const kDate = await hmac(new TextEncoder().encode('AWS4' + c.b2AppKey), dateStamp);
+  const kRegion = await hmac(kDate, region);
+  const kService = await hmac(kRegion, 's3');
+  const kSigning = await hmac(kService, 'aws4_request');
+  const signature = toHex(await hmac(kSigning, stringToSign));
+  const authorization = `AWS4-HMAC-SHA256 Credential=${c.b2KeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
+  return fetch(`https://${host}${canonicalUri}`, {
+    method, headers: { ...headers, Authorization: authorization },
+  });
+}
+
+/* 列举 B2 桶内对象：返回 { key, size } 列表（分页拉取，最多 maxKeys 个） */
+async function b2List(c, prefix = '', maxKeys = 1000) {
+  if (!c.b2KeyId || !c.b2AppKey || !c.b2Bucket) return [];
+  const region = c.b2Region || deriveRegion(c.b2Endpoint);
+  const host = `${c.b2Bucket}.${c.b2Endpoint}`;
+  const out = [];
+  let token = '';
+  for (let page = 0; page < 20 && out.length < maxKeys; page++) {
+    const qs = new URLSearchParams({ 'list-type': '2', 'max-keys': '1000' });
+    if (prefix) qs.set('prefix', prefix);
+    if (token) qs.set('continuation-token', token);
+    const canonicalUri = '/' + c.b2Bucket;      // 桶级列举：/bucket?list-type=2
+    const query = qs.toString();
+    const iso = new Date().toISOString();
+    const amzDate = iso.replace(/[:-]|\.\d{3}/g, '');
+    const dateStamp = amzDate.slice(0, 8);
+    const emptyHash = await sha256Hex(new Uint8Array(0));
+    const headers = { host, 'x-amz-content-sha256': emptyHash, 'x-amz-date': amzDate };
+    const signedNames = Object.keys(headers).sort();
+    const canonicalHeaders = signedNames.map(n => `${n}:${String(headers[n]).trim()}\n`).join('');
+    const signedHeaders = signedNames.join(';');
+    const canonicalRequest = ['GET', canonicalUri, query, canonicalHeaders, signedHeaders, emptyHash].join('\n');
+    const scope = `${dateStamp}/${region}/s3/aws4_request`;
+    const stringToSign = ['AWS4-HMAC-SHA256', amzDate, scope,
+      await sha256Hex(new TextEncoder().encode(canonicalRequest))].join('\n');
+    const kDate = await hmac(new TextEncoder().encode('AWS4' + c.b2AppKey), dateStamp);
+    const kRegion = await hmac(kDate, region);
+    const kService = await hmac(kRegion, 's3');
+    const kSigning = await hmac(kService, 'aws4_request');
+    const signature = toHex(await hmac(kSigning, stringToSign));
+    const authorization = `AWS4-HMAC-SHA256 Credential=${c.b2KeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
+    const res = await fetch(`https://${host}${canonicalUri}?${query}`, {
+      method: 'GET', headers: { ...headers, Authorization: authorization },
+    });
+    if (!res.ok) { console.error('[bzm] b2 list failed', res.status); break; }
+    const xml = await res.text();
+    for (const m of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
+      const blk = m[1];
+      const k = (blk.match(/<Key>([\s\S]*?)<\/Key>/) || [])[1];
+      const s = Number((blk.match(/<Size>(\d+)<\/Size>/) || [])[1] || 0);
+      if (k) out.push({ key: decodeXml(k), size: s });
+    }
+    token = (xml.match(/<NextContinuationToken>([\s\S]*?)<\/NextContinuationToken>/) || [])[1] || '';
+    if (!token || /<IsTruncated>false<\/IsTruncated>/.test(xml)) break;
+  }
+  return out.slice(0, maxKeys);
+}
+function decodeXml(s) {
+  return String(s).replace(/</g, '<').replace(/>/g, '>').replace(/"/g, '"')
+    .replace(/'/g, "'").replace(/&/g, '&');
+}
 // 图片：只校验代理域名前缀（社区配图、模组封面、头像共用）
 function safeImageUrl(env, c, u) { return safeProxyUrl(c, u); }
 // 模组文件：额外要求落在 mods/ 或 Cloudreve 节点前缀下
@@ -724,11 +813,16 @@ function safeModFileUrl(c, u) {
    ============================================================ */
 
 /* 统计各节点真实占用（从 mod_files 表汇总，不依赖外部 API） */
-async function nodeUsage(env, c) {
+/* 节点真实用量缓存（B2 列举较慢，缓存 5 分钟） */
+const nodeUsageCache = { at: 0, data: null };
+
+/* 统计各节点真实占用：DB 记账 + B2 桶内实际对象大小（取较大值） */
+async function nodeUsage(env, c, force = false) {
   const out = {
     n1: { key: 'n1', name: '节点一', used: 0, cap: c.node1CapBytes, online: !!(c.b2KeyId && c.b2AppKey && c.b2Bucket) },
     n2: { key: 'n2', name: '节点二', used: 0, cap: c.node2CapBytes, online: !!(c.crBase && c.crRefresh) },
   };
+  // DB 记账（本站自己上传的）
   try {
     const r = await env.DB.prepare(
       `SELECT node, COALESCE(SUM(size),0) AS used, COUNT(*) AS n FROM mod_files GROUP BY node`).all();
@@ -736,6 +830,25 @@ async function nodeUsage(env, c) {
       if (out[row.node]) out[row.node].used = Number(row.used || 0);
     }
   } catch { /* 表还没建时忽略 */ }
+
+  // B2 桶内真实占用（含历史遗留文件，DB 里没有记账的）
+  const fresh = force || !nodeUsageCache.data || now() - nodeUsageCache.at > 300;
+  if (fresh && out.n1.online) {
+    try {
+      const objs = await b2List(c, '', 2000);
+      const real = objs.reduce((s, o) => s + (o.size || 0), 0);
+      if (real > out.n1.used) out.n1.used = real;
+    } catch (e) { console.error('[bzm] b2 usage failed', String(e).slice(0, 100)); }
+  }
+  if (fresh && out.n2.online) {
+    try {
+      const objs = await crListFiles(env, c, c.crDir || '/mcmod');
+      const real = objs.reduce((s, o) => s + (o.size || 0), 0);
+      if (real > out.n2.used) out.n2.used = real;
+    } catch (e) { console.error('[bzm] cr usage failed', String(e).slice(0, 100)); }
+  }
+  if (fresh) nodeUsageCache.at = now();
+
   for (const k of Object.keys(out)) {
     const n = out[k];
     n.pct = n.cap > 0 ? Math.min(100, (n.used / n.cap) * 100) : 0;
@@ -745,10 +858,10 @@ async function nodeUsage(env, c) {
   return out;
 }
 
-/* 选择可用上传节点：优先 n1，n1 满则 n2；都满返回 null */
-async function pickUploadNode(env, c, needBytes = 0) {
+/* 选择可用上传节点：prefer 指定优先，否则 n1→n2 自动；都不可用返回 null */
+async function pickUploadNode(env, c, needBytes = 0, prefer = '') {
   const usage = await nodeUsage(env, c);
-  const order = ['n1', 'n2'];
+  const order = prefer === 'n2' ? ['n2', 'n1'] : prefer === 'n1' ? ['n1', 'n2'] : ['n1', 'n2'];
   for (const k of order) {
     const n = usage[k];
     if (!n.online || n.full) continue;
@@ -806,6 +919,32 @@ async function crRefresh(env, c) {
 async function crLogin(env, c) {
   if (crState.token && crState.exp > now() + 30) return crState.token;
   return crRefresh(env, c);
+}
+
+/* 列举 Cloudreve 目录下的文件：返回 [{ name, size, url }] */
+async function crListFiles(env, c, dir) {
+  const out = [];
+  if (!c.crBase || !c.crRefresh) return out;
+  try {
+    const token = await crLogin(env, c);
+    const uri = 'cloudreve://my' + (dir === '/' ? '' : dir);
+    const res = await fetch(c.crBase + '/api/v4/file?uri=' + encodeURIComponent(uri) + '&limit=500', {
+      headers: { 'Authorization': 'Bearer ' + token, 'Accept': 'application/json' },
+    });
+    if (!res.ok) return out;
+    const j = await res.json().catch(() => ({}));
+    const list = j?.data?.content || j?.data?.files || j?.content || [];
+    for (const it of (Array.isArray(list) ? list : [])) {
+      if (!it || it.type === 1 || it.type === 'folder') continue;   // 只要文件
+      out.push({
+        name: String(it.name || ''),
+        size: Number(it.size || 0),
+        url: String(it.url || ''),
+        createdAt: it.created_at || 0,
+      });
+    }
+  } catch (e) { console.error('[bzm] cr list failed', String(e).slice(0, 100)); }
+  return out;
 }
 
 /* 上传文件到 Cloudreve：先建上传会话拿 storage policy 直传地址，再 PUT，最后回调确认 */
@@ -897,8 +1036,8 @@ async function nodeDelete(env, c, node, key, url) {
 }
 
 /* 统一上传入口：自动选节点 → 上传 → 记账 mod_files */
-async function nodePut(env, c, userId, keyBase, buf, contentType, fileName) {
-  const pick = await pickUploadNode(env, c, buf.byteLength);
+async function nodePut(env, c, userId, keyBase, buf, contentType, fileName, prefer = '') {
+  const pick = await pickUploadNode(env, c, buf.byteLength, prefer);
   if (!pick.node) {
     const u = pick.usage;
     const n1 = Math.round(u.n1.pct), n2 = Math.round(u.n2.pct);
@@ -1804,12 +1943,96 @@ async function handleApi(request, env, c, path, me) {
     const tag = toHex(await crypto.subtle.digest('SHA-256', buf)).slice(0, 12);
     const safeName = cleanFileName(rawName, ext);
     const keyBase = `mods/${u.id}/${date}/${tag}-${safeName}`;
-    const r = await nodePut(env, c, u.id, keyBase, buf, putCT, rawName.split(/[\\/]/).pop());
+    const prefer = String(request.headers.get('X-Upload-Node') || '');
+    const r = await nodePut(env, c, u.id, keyBase, buf, putCT, rawName.split(/[\\/]/).pop(), prefer);
     return ok({
       url: r.url, key: r.key, kind, node: r.node, fileId: r.fileId,
       name: normLine(rawName.split(/[\\/]/).pop(), 120), size: r.size,
       usage: { n1: Math.round(r.usage.n1.pct), n2: Math.round(r.usage.n2.pct) },
     });
+  }
+
+  /* ---- 皮肤 / 披风上传 ----
+     积分消耗：皮肤 = 模组积分 × 25，披风 = 模组积分 × 15
+     积分按文件大小换算（pointsPerMB 积分/MB），另加固定基础分。 */
+  if (path === '/api/skins/upload' && method === 'POST') {
+    const u = await requireUser(request, env);
+    const d = await readBody();
+    const kind = String(d.kind || 'skin');
+    need(kind === 'skin' || kind === 'cape', '类型不正确');
+    const name = normLine(d.name || (kind === 'skin' ? '我的皮肤' : '我的披风'), 60);
+    const source = d.source === 'link' ? 'link' : 'upload';
+    let url = '', key = '', node = 'n1', size = 0;
+
+    if (source === 'link') {
+      // 直链渲染：只允许 png，交给前端渲染
+      const raw = String(d.url || '').trim();
+      need(/^https?:\/\/\S+$/i.test(raw), '请填写有效的直链地址');
+      need(/\.png(\?|$)/i.test(raw), '直链必须是 .png 文件');
+      url = raw;
+    } else {
+      // 文件上传：base64 PNG
+      const b64 = String(d.data || '');
+      need(b64.length > 0, '文件为空');
+      const bin = atob(b64.replace(/^data:image\/png;base64,/, ''));
+      need(bin.length <= 2 * 1024 * 1024, '文件不能超过 2MB', 413);
+      size = bin.length;
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const date = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+      const keyBase = `skins/${u.id}/${date}/${uid().replace(/-/g, '')}.png`;
+      const prefer = String(d.node || '');
+      const r = await nodePut(env, c, u.id, keyBase, bytes.buffer, 'image/png', name + '.png', prefer);
+      url = r.url; key = r.key; node = r.node; size = r.size;
+    }
+
+    // 积分消耗：按大小换算，倍率 skin=25 / cape=15
+    const mult = kind === 'skin' ? 25 : 15;
+    const mbCost = Math.ceil((size / MB) * c.pointsPerMB * mult);
+    const cost = mbCost + 100 * mult;
+    const fresh = await env.DB.prepare('SELECT points FROM users WHERE id=?').bind(u.id).first();
+    const points = Number(fresh?.points || 0);
+    need(points >= cost, `积分不足：本次需要 ${cost} 积分，当前 ${points} 积分`, 402, 'not_enough_points');
+    await env.DB.prepare('UPDATE users SET points=points-? WHERE id=?').bind(cost, u.id).run();
+
+    const id = uid();
+    await env.DB.prepare(`INSERT INTO skins (id,user_id,kind,name,url,key,node,size,source,cost,created_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
+      .bind(id, u.id, kind, name, url, key, node, size, source, cost, now()).run();
+    const nowPts = points - cost;
+    return ok({ id, kind, name, url, node, size, source, cost, points: nowPts });
+  }
+
+  /* ---- 皮肤 / 披风列表（我的 + 社区公开） ---- */
+  if (path === '/api/skins' && method === 'GET') {
+    const u = await currentUser(request, env);
+    const kind = new URL(request.url).searchParams.get('kind') || '';
+    const scope = new URL(request.url).searchParams.get('scope') || 'mine';
+    let sql = `SELECT s.*,u.username,u.display_name,u.avatar FROM skins s
+      JOIN users u ON u.id=s.user_id`;
+    const args = [];
+    if (kind === 'skin' || kind === 'cape') { sql += ' WHERE s.kind=?'; args.push(kind); }
+    if (scope === 'mine' && u) { sql += (sql.includes('WHERE') ? ' AND' : ' WHERE') + ' s.user_id=?'; args.push(u.id); }
+    sql += ' ORDER BY s.created_at DESC LIMIT 100';
+    const r = await env.DB.prepare(sql).bind(...args).all();
+    return ok({ items: (r.results || []).map(x => ({
+      id: x.id, kind: x.kind, name: x.name, url: x.url, size: x.size, source: x.source,
+      cost: x.cost, createdAt: x.created_at,
+      author: { id: x.user_id, username: x.username, displayName: x.display_name, avatar: x.avatar },
+      mine: !!u && u.id === x.user_id,
+    })) });
+  }
+
+  /* ---- 删除皮肤 / 披风 ---- */
+  if ((m = path.match(/^\/api\/skins\/([a-f0-9-]{36})$/)) && method === 'POST') {
+    const u = await requireUser(request, env);
+    const d = await readBody();
+    const r = await env.DB.prepare('SELECT * FROM skins WHERE id=?').bind(m[1]).first();
+    if (!r) throw new ApiError('文件不存在', 404, 'not_found');
+    need(r.user_id === u.id || u.role === 'admin', '无权删除', 403, 'forbidden');
+    if (r.key) await nodeDelete(env, c, r.node, r.key, r.url);
+    await env.DB.prepare('DELETE FROM skins WHERE id=?').bind(m[1]).run();
+    return ok({ deleted: true });
   }
 
   /* ---- 取消上传（未发布即删除，回收空间并扣分） ---- */
@@ -1920,12 +2143,17 @@ async function handleApi(request, env, c, path, me) {
         visitTotal = Number((await env.DB.prepare('SELECT COALESCE(SUM(count),0) AS n FROM visits').first())?.n || 0);
         visitToday = Number((await env.DB.prepare('SELECT count AS n FROM visits WHERE date=?').bind(cnDate()).first())?.n || 0);
       } catch {}
-      const nodes = await nodeUsage(env, c);
+      const nodes = await nodeUsage(env, c, true);
       return ok({
         posts: postCount, mods: modCount, totalContent: postCount + modCount,
         users: userCount, dbBytes, dbPages, visitTotal, visitToday,
         build: BUILD_TAG,
-        nodes: ['n1', 'n2'].map(k => ({ key: k, name: nodes[k].name, pct: Math.round(nodes[k].pct * 10) / 10, online: nodes[k].online })),
+        nodes: ['n1', 'n2'].map(k => ({
+          key: k, name: nodes[k].name,
+          pct: Math.round(nodes[k].pct * 10) / 10,
+          used: nodes[k].used, cap: nodes[k].cap,
+          online: nodes[k].online, full: nodes[k].full,
+        })),
       });
     }
 
@@ -2159,6 +2387,38 @@ async function handleApi(request, env, c, path, me) {
       settings.cr_configured = !!(s2.cr_base && s2.cr_refresh);
       return ok({ settings });
     }
+    /* ---- 节点文件列表（分类：图片 / 模组 / 皮肤 / 披风 / 其他） ---- */
+    if (path === '/api/sadmin/nodefiles' && method === 'GET') {
+      const url = new URL(request.url);
+      const node = (url.searchParams.get('node') || 'n1').toLowerCase();
+      const cat = url.searchParams.get('cat') || 'all';
+      const want = (k) => cat === 'all' || k === cat;
+      const classify = (name) => {
+        const n = String(name).toLowerCase();
+        if (/^(community|img|avatar)\//.test(n) || /\.(png|jpe?g|gif|webp|avif|svg)$/.test(n)) return 'image';
+        if (/^mods\//.test(n) || /\.(jar|zip|mrpack)$/.test(n)) return 'mod';
+        if (/^skins\//.test(n)) return 'skin';
+        return 'other';
+      };
+      let items = [];
+      if (node === 'n1') {
+        if (!c.b2KeyId) throw new ApiError('节点一未配置', 503, 'node1_unconfigured');
+        const objs = await b2List(c, '', 2000);
+        items = objs.map(o => ({ name: o.key, size: o.size, kind: classify(o.key), node: 'n1' }));
+      } else {
+        const cr = await getCloudreve(env);
+        if (!cr.base || !cr.refresh) throw new ApiError('节点二未配置', 503, 'node2_unconfigured');
+        const list = await crListFiles(env, c, cr.dir || '/mcmod');
+        items = list.map(f => ({ name: f.name, size: f.size, kind: classify((cr.dir || '/mcmod') + '/' + f.name), node: 'n2', url: f.url }));
+      }
+      // 按分类过滤 + 汇总
+      const filtered = items.filter(i => want(i.kind));
+      const total = filtered.reduce((a, b) => a + (b.size || 0), 0);
+      const count = {};
+      for (const i of items) count[i.kind] = (count[i.kind] || 0) + 1;
+      return ok({ items: filtered, total, count, node });
+    }
+
     /* 测试节点二连通性：用 refresh token 换一次真实 access token，并再次落库轮换后的 token */
     if (path === '/api/sadmin/node2/test' && method === 'POST') {
       const cr = await getCloudreve(env);
