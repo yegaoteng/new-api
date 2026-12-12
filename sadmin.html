@@ -132,7 +132,8 @@ input.txt{width:100%;padding:9px 13px;border-radius:9px;border:1px solid var(--l
   <div class="topbar">
     <span class="brand">🛠 xfan社区 · 后台</span>
     <span class="spacer"></span>
-    <span class="muted" style="font-size:12px">退出请前往前台个人中心</span>
+    <span class="muted" style="font-size:12px">会话有效期 7 天</span>
+    <button id="logoutBtn">退出登录</button>
   </div>
   <div class="body">
     <div class="side" id="side">
@@ -191,6 +192,17 @@ async function api(path, opt={}){
 function showLogin(){ $('#app').classList.remove('on'); $('#login').style.display='grid'; }
 function showApp(){ $('#login').style.display='none'; $('#app').classList.add('on'); }
 
+// 顶部退出按钮（可选存在）：即使缺元素也不能让整个脚本中断，否则后台所有菜单都失效
+const bindLogout = () => {
+  const b = $('#logoutBtn');
+  if (b) b.onclick = async () => {
+    try{ await api('logout',{method:'POST'}); }catch{}
+    try{ sessionStorage.removeItem('sadmin_token'); }catch{}
+    token=''; showLogin();
+  };
+};
+bindLogout();
+
 $('#loginBtn').onclick = doLogin;
 $('#pw').onkeydown = e => { if(e.key==='Enter') doLogin(); };
 async function doLogin(){
@@ -206,11 +218,6 @@ async function doLogin(){
     showApp(); nav('dashboard');
   }catch(e){ $('#loginErr').textContent='网络错误'; }
 }
-$('#logoutBtn').onclick = async () => {
-  try{ await api('logout',{method:'POST'}); }catch{}
-  try{ sessionStorage.removeItem('sadmin_token'); }catch{}
-  token=''; showLogin();
-};
 
 /* ---------- 导航 ---------- */
 $$('#side .item').forEach(el => el.onclick = () => nav(el.dataset.nav));

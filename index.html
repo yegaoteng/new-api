@@ -2318,10 +2318,22 @@ async function reportDialog(type, id){
   }
 }
 document.addEventListener('click', e => {
+  // 所有走「全局委托」的弹窗按钮统一在这里收尾
   if (e.target.id === 'rCancel') closeModal(null);
   if (e.target.id === 'rOk') closeModal('submit');
   if (e.target.id === 'skCancel') closeModal(null);
   if (e.target.id === 'skOk') closeModal('submit');
+  if (e.target.id === 'annOk') closeModal(true);
+  // 「去签到领积分」：跳到个人中心并滚动定位到签到区
+  const gc = e.target && e.target.closest ? e.target.closest('.go-checkin') : null;
+  if (gc) {
+    e.preventDefault();
+    go('#/me');
+    setTimeout(() => {
+      const el = $('#checkinSection');
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 300);
+  }
 });
 
 /* ---------------- 视图：发帖 / 编辑帖子 ---------------- */
@@ -2673,7 +2685,7 @@ async function refreshQuotaHint(){
       <div class="qb-head"><b>我的模组存储空间</b><span class="qb-pct">已用 ${usdMB} / ${totMB} MB</span></div>
       <div class="qbar ${hot?'hot':''}"><i style="width:${usedPct}%"></i></div>
       <div class="qb-foot">剩余 ${remMB} MB · 积分可扩容（约 ${cost} 积分/MB）
-        · <a href="#/checkin">去签到领积分</a></div>`;
+        · <a href="#/me" class="go-checkin">去签到领积分</a></div>`;
   } catch (e) {
     box.innerHTML = '<div class="qb-foot">配额信息暂不可用</div>';
   }
@@ -2791,6 +2803,38 @@ function mcPartRegion(kind) {
   }
 }
 
+/* 本地生成一张 64x64 的史蒂夫风格底图（Canvas 绘制，无需外网）
+   用于用户没有上传皮肤时的默认预览；失败则返回 null，渲染器会画色块兜底。 */
+function makeStevenTexture(){
+  try {
+    const cv = document.createElement('canvas');
+    cv.width = 64; cv.height = 64;
+    const g = cv.getContext('2d');
+    if (!g) return null;
+    const skin = '#8a5a3c', skinDark = '#6d4630', shirt = '#2e8b8b', shirtDark = '#226666',
+          pants = '#3b4b8f', eye = '#ffffff', pupil = '#2f3bb5', mouth = '#5b3a26';
+    // 头发 / 脸（头：0,0 起 8x8 脸位于 8,8）
+    g.fillStyle = skin;  g.fillRect(8, 8, 8, 8);          // 脸
+    g.fillStyle = skinDark; g.fillRect(0, 0, 32, 8);      // 头顶+后脑一圈
+    g.fillRect(0, 8, 8, 8); g.fillRect(24, 8, 8, 8);      // 两侧
+    // 眼睛
+    g.fillStyle = eye;   g.fillRect(9, 10, 2, 2); g.fillRect(13, 10, 2, 2);
+    g.fillStyle = pupil; g.fillRect(10, 11, 1, 1); g.fillRect(14, 11, 1, 1);
+    // 嘴
+    g.fillStyle = mouth; g.fillRect(11, 14, 3, 1);
+    // 身体（16,16 起）
+    g.fillStyle = shirt;     g.fillRect(20, 20, 8, 12);
+    g.fillStyle = shirtDark; g.fillRect(32, 20, 8, 12);
+    // 手臂（40,16）
+    g.fillStyle = skin;      g.fillRect(44, 20, 4, 12);
+    g.fillStyle = skinDark;  g.fillRect(40, 32, 4, 12);
+    // 腿（0,16 / 16,48）
+    g.fillStyle = pants; g.fillRect(4, 20, 4, 12); g.fillRect(8, 20, 4, 12);
+    g.fillStyle = pants; g.fillRect(20, 52, 4, 12); g.fillRect(24, 52, 4, 12);
+    return cv;
+  } catch (_) { return null; }
+}
+
 /* 创建 3D 皮肤渲染器 */
 function createSkinRenderer(canvas, img, opts = {}) {
   const ctx = canvas.getContext('2d');
@@ -2830,6 +2874,7 @@ function createSkinRenderer(canvas, img, opts = {}) {
     ];
     const polys = [];
     for (const q of quads) {
+      if (!q.uv) continue;                      // 缺面直接跳过，绝不让整帧崩掉
       const pts = q.keys.map(k => {
         const c = corners[k];
         return rot([c[0] + cx, c[1] + cy, c[2] + cz], yaw, pitch);
@@ -2867,7 +2912,7 @@ function createSkinRenderer(canvas, img, opts = {}) {
         const dy = d0[1] - a21 * src0[0] - a22 * src0[1];
         ctx.setTransform(a11, a21, a12, a22, dx, dy);
         ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(img, 0, 0);
+        if (img) { try { ctx.drawImage(img, 0, 0); } catch (_) {} }
       }
       ctx.restore();
     }
@@ -2875,21 +2920,28 @@ function createSkinRenderer(canvas, img, opts = {}) {
 
   function buildCubes(skinImg, capeImg, wearCape) {
     const cubes = [];
+    // 64x64 标准皮肤布局：每个部件的 (u,v) 原点（宽 8 高 8 为一片区域）
+    const REG = {
+      head:  [0, 0],
+      body:  [16, 16],
+      armR:  [40, 16],
+      armL:  [32, 48],
+      legR:  [0, 16],
+      legL:  [16, 48],
+    };
     const mk = (kind) => {
-      const r = mcPartRegion(kind);
-      if (!r) return null;
-      const u = r.parts ? r.parts : null;
-      const base = (kind === 'head') ? [0, 0] : (kind === 'body') ? [16, 16] : null;
-      let parts = u;
-      if (!parts) {
-        const reg = { head: [0, 0], body: [16, 16], armR: [40, 16], armL: [32, 48], legR: [0, 16], legL: [16, 48] }[kind];
-        parts = {
-          front: [reg[0] + 8, reg[1] + 8], back: [reg[0] + 24, reg[1] + 8],
-          left: [reg[0], reg[1] + 8], right: [reg[0] + 16, reg[1] + 8],
-          top: [reg[0] + 8, reg[1]], bottom: [reg[0] + 16, reg[1]],
-        };
-      }
-      return parts;
+      const reg = REG[kind];
+      if (!reg) return null;
+      const [u, v] = reg;
+      // 六个面各对应贴图上 8x8 的一块；face UV 统一用
+      return {
+        front:  [u + 8, v + 8],
+        back:   [u + 24, v + 8],
+        left:   [u,     v + 8],
+        right:  [u + 16, v + 8],
+        top:    [u + 8, v],
+        bottom: [u + 16, v],
+      };
     };
     const defs = [
       { kind:'head', pos:[0, 12, 0], size:[8, 8, 8] },
@@ -2953,7 +3005,8 @@ function createSkinRenderer(canvas, img, opts = {}) {
 
   function loop() {
     if (auto) yaw += 0.006;
-    render();
+    try { render(); }
+    catch (e) { /* 单帧异常不能打断循环，否则画面会定格/闪烁 */ console.error('[skin3d]', e); }
     raf = requestAnimationFrame(loop);
   }
   function start() { if (!raf) loop(); }
@@ -2973,7 +3026,11 @@ function createSkinRenderer(canvas, img, opts = {}) {
   canvas.addEventListener('pointerup', e => { dragging = false; });
   canvas.addEventListener('pointerleave', () => { dragging = false; });
 
-  return { start, stop, render, setYaw: v => { yaw = v; }, getYaw: () => yaw, toggleAuto: () => { auto = !auto; } };
+  return {
+    start, stop, render,
+    setImage: (im) => { img = im; },     // 换皮肤/披风后复用同一个渲染器，不再新建
+    setYaw: v => { yaw = v; }, getYaw: () => yaw, toggleAuto: () => { auto = !auto; }
+  };
 }
 
 /* 披风图解析：自动区分鞘翅(elytra) 与 普通披风
@@ -3047,29 +3104,40 @@ async function viewSkins(){
   selCape.innerHTML = '<option value="">无</option>' +
     capeItems.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
 
-  const STEVEN = 'https://raw.githubusercontent.com/InventivetalentDev/minecraft-assets/1.20.4/assets/minecraft/textures/entity/steve.png';
+  // 史蒂夫底图（本地 data URI，避免外网超时导致 3D 预览空白）
+  // 8x8 的纯色方块图：选不到皮肤时可以显示一个默认的史蒂夫色（不需要外网）
+  const STEVEN = makeStevenTexture();
   let renderer = null, skinImg = null, capeImg = null, elytraImg = null;
-  const loadImg = (url) => new Promise((res, rej) => {
+  const loadImg = (url, timeout = 8000) => new Promise((res) => {
     if (!url) return res(null);
     const im = new Image();
     im.crossOrigin = 'anonymous';
-    im.onload = () => res(im);
-    im.onerror = () => res(null);
+    let done = false;
+    const t = setTimeout(() => { if (done) return; done = true; res(null); }, timeout);
+    im.onload = () => { if (done) return; done = true; clearTimeout(t); res(im); };
+    im.onerror = () => { if (done) return; done = true; clearTimeout(t); res(null); };
     im.src = url;
+    if (im.complete && im.naturalWidth > 0) { if (done) return; done = true; clearTimeout(t); res(im); }
   });
 
   async function refreshPreview(){
     const sUrl = selSkin.value ? (skinItems.find(x => x.id === selSkin.value) || {}).url : null;
     const cItem = selCape.value ? capeItems.find(x => x.id === selCape.value) : null;
-    skinImg = await loadImg(sUrl || STEVEN) || await loadImg(STEVEN);
-    capeImg = cItem ? await loadImg(cItem.url) : null;
-    elytraImg = cItem ? await loadImg(cItem.url) : null;
+    // 选中了皮肤就用用户的图；否则用本地生成的史蒂夫底图（不依赖外网）
+    skinImg = sUrl ? (await loadImg(sUrl)) : STEVEN;
+    if (!skinImg) skinImg = STEVEN;
+    capeImg = cItem ? (await loadImg(cItem.url)) : null;
+    elytraImg = cItem ? (await loadImg(cItem.url)) : null;
+    // 页面可能已被切走，canvas 已失效 → 直接放弃本次渲染
+    if (!canvas.isConnected) return;
     if (!renderer) {
       renderer = createSkinRenderer(canvas, skinImg, {
         capeImg, elytraImg, wearCape: $('#wearCape').checked, wearElytra: $('#wearElytra').checked,
       });
+      activeSkinRenderer = renderer;   // 登记到全局句柄，切页时统一 stop
       renderer.start();
     } else {
+      renderer.setImage(skinImg);
       renderer.opts = { capeImg, elytraImg, wearCape: $('#wearCape').checked, wearElytra: $('#wearElytra').checked };
       renderer.render();
     }
@@ -3199,7 +3267,7 @@ async function viewMe(){
           <div class="hint" style="margin-top:5px">也可直接粘贴图片链接。</div></div>
         <button class="btn primary" id="saveProfile">保存资料</button></div>
       <div class="section" style="border-top:1px solid var(--line);padding-top:14px"><h3>发布</h3><div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn primary" id="mePost">发布帖子</button><button class="btn primary" id="meMod">发布模组</button><button class="btn" id="gotoSkins">皮肤中心</button></div></div>
-      <div class="section" style="border-top:1px solid var(--line);padding-top:14px"><h3>每日签到</h3>
+      <div class="section" id="checkinSection" style="border-top:1px solid var(--line);padding-top:14px"><h3>每日签到</h3>
         <div class="hint" id="ptHint" style="margin-bottom:8px">加载中…</div>
         <button class="btn primary" id="checkinBtn" disabled>签到领积分</button></div>
       ${d.quota ? `<div class="section" style="border-top:1px solid var(--line);padding-top:14px"><h3>我的存储空间</h3>
@@ -3248,9 +3316,12 @@ async function viewMe(){
         btn.disabled = true;
         try {
           const r = await api('/api/checkin', { method: 'POST' });
-          hint.textContent = `当前积分 ${r.points} 分 · 今日已签到`;
+          const pts = (r && typeof r.points === 'number') ? r.points : null;
+          const got = (r && typeof r.gained === 'number') ? r.gained : null;
+          if (pts != null && state.me) state.me.points = pts;   // 同步顶栏/个人中心积分
+          hint.textContent = (pts != null ? `当前积分 ${pts} 分` : '签到成功') + ' · 今日已签到';
           btn.textContent = '今日已签到';
-          toast(`签到成功，获得 ${r.gained} 积分！`, 'ok');
+          toast(got != null ? `签到成功，获得 ${got} 积分！` : '签到成功！', 'ok');
         } catch (e) {
           btn.disabled = false;
           toast(e.message, 'err');
@@ -3394,14 +3465,22 @@ function parseRoute(){
   if (a === 'mod' && b && c === 'edit') return { name:'modedit', id:b };
   if (a === 'mod' && b) return { name:'mod', id:b };
   if (a === 'me') return { name:'me' };
+  if (a === 'checkin') return { name:'me' };   // 「去签到领积分」跳到个人中心并定位到签到区
   if (a === 'user' && b) return { name:'user', id:decodeURIComponent(b) };
   if (a === 'login') return { name:'login' };
   return { name:'community' };
 }
+/* 3D 预览渲染器的全局句柄：每次路由切换时停掉旧的，避免 rAF 循环越积越多 */
+let activeSkinRenderer = null;
+function stopSkinRenderer(){
+  if (activeSkinRenderer) { try { activeSkinRenderer.stop(); } catch (_) {} activeSkinRenderer = null; }
+}
+
 async function renderRoute(){
   const r = parseRoute();
   const prev = state.route ? state.route.name : null;
   state.route = r;
+  stopSkinRenderer();
   closeDrawer();
   if (prev !== r.name && (r.name === 'community' || r.name === 'mods')) state.q = '';
   const app = $('#app');
