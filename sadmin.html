@@ -367,13 +367,29 @@ async function editPost(id){
 let nfNode='n1', nfCat='all';
 const NF_TABS=[['all','全部'],['image','图片'],['mod','模组'],['skin','皮肤/披风'],['other','其他']];
 async function renderNodeFiles(){
+  const shell = (err) => {
+    const tabBtns = NF_TABS.map(t=>'<button class="btn '+(nfCat===t[0]?'pri':'')+'" data-cat="'+t[0]+'">'+t[1]+'</button>').join('');
+    $('#main').innerHTML=''
+      +'<h2 class="page-title">节点文件</h2>'
+      +'<div class="toolbar">'
+      +'  <button class="btn '+(nfNode==='n1'?'pri':'')+'" data-node="n1">节点一</button>'
+      +'  <button class="btn '+(nfNode==='n2'?'pri':'')+'" data-node="n2">节点二</button>'
+      +'</div>'
+      +'<div class="toolbar">'+tabBtns+'</div>'
+      +(err ? '<div class="card empty" style="padding:24px">'+esc(err)+'</div>'
+            : '<div class="empty" style="padding:24px">加载中…</div>');
+    $$('#main [data-node]').forEach(b=>b.onclick=()=>{ nfNode=b.dataset.node; renderNodeFiles(); });
+    $$('#main [data-cat]').forEach(b=>b.onclick=()=>{ nfCat=b.dataset.cat; renderNodeFiles(); });
+  };
   let d={items:[]};
-  try{ d = await api('nodefiles?node='+nfNode+'&cat='+nfCat); }catch(e){ $('#main').innerHTML='<div class="empty">'+esc(e.message)+'</div>'; return; }
+  try{ d = await api('nodefiles?node='+nfNode+'&cat='+nfCat); }
+  catch(e){ shell(e.message); return; }
   const kindName = k => k==='image'?'图片':k==='mod'?'模组':k==='skin'?'皮肤/披风':'其他';
   const rows=(d.items||[]).map(f=>'<tr><td>'+esc(f.name)+'</td>'
     +'<td class="muted">'+kindName(f.kind)+'</td>'
     +'<td class="muted">'+fmtBytes(f.size)+'</td></tr>').join('');
   const tabBtns = NF_TABS.map(t=>'<button class="btn '+(nfCat===t[0]?'pri':'')+'" data-cat="'+t[0]+'">'+t[1]+'</button>').join('');
+  const errBox = d.nodeError ? '<div class="card empty" style="padding:16px;margin-bottom:10px;color:var(--warn)">'+esc(d.nodeError)+'</div>' : '';
   $('#main').innerHTML=''
     +'<h2 class="page-title">节点文件</h2>'
     +'<p class="page-sub">共 '+(d.items||[]).length+' 个文件 · 合计 '+fmtBytes(d.total||0)+'</p>'
@@ -382,6 +398,7 @@ async function renderNodeFiles(){
     +'  <button class="btn '+(nfNode==='n2'?'pri':'')+'" data-node="n2">节点二</button>'
     +'</div>'
     +'<div class="toolbar">'+tabBtns+'</div>'
+    +errBox
     +'<div class="card" style="padding:6px 12px"><table>'
     +'<thead><tr><th>文件</th><th>分类</th><th>大小</th></tr></thead>'
     +'<tbody>'+(rows||'<tr><td colspan="3" class="empty">暂无文件</td></tr>')+'</tbody></table></div>';

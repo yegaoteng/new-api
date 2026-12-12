@@ -698,8 +698,16 @@ async function hmac(keyBytes, msg) {
   return new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(msg)));
 }
 function deriveRegion(endpoint) {
-  const parts = endpoint.split('.');
-  return parts.length >= 2 && parts[0] === 's3' ? parts[1] : 'us-west-004';
+  // 从 host 里抽出区域：形如 s3.us-west-004.backblazeb2.com 或 s3.us-east-005.backblazeb2.com
+  try {
+    const host = new URL(endpoint).hostname.toLowerCase();
+    const m = host.match(/^s3[.-]([a-z0-9-]+)\.backblazeb2\.com$/);
+    if (m) return m[1];
+    // 兜底：取第二段（兼容自建/代理场景，如 s3.xxx.example.com）
+    const parts = host.split('.');
+    if (parts.length >= 2) return parts[1];
+  } catch { /* 不是合法 URL，走默认 */ }
+  return 'us-west-004';
 }
 function awsEncode(seg) {
   return encodeURIComponent(seg).replace(/[!'()*]/g, ch => '%' + ch.charCodeAt(0).toString(16).toUpperCase());
@@ -782,8 +790,9 @@ async function b2Signed(c, method, key, extraHeaders = {}) {
     method, headers: { ...headers, Authorization: authorization },
   });
 }
-
-/* 列举 B2 桶内对象：返回 { key, size } 列表（分页拉取，最多 maxKeys 个） */
+/* 列举 B2 桶内对象：返回 [{ key, size }]（分页拉取，最多 maxKeys 个）
+   出错时抛出带详情信息的 ApiError——之前静默返回空数组，
+   后台「节点文件」页只能看到 0 个文件、无从判断是没配密钥还是签名失败。 */
 async function b2List(c, prefix = '', maxKeys = 1000) {
   if (!c.b2KeyId || !c.b2AppKey || !c.b2Bucket) return [];
   const region = c.b2Region || deriveRegion(c.b2Endpoint);
@@ -791,9 +800,12 @@ async function b2List(c, prefix = '', maxKeys = 1000) {
   const out = [];
   let token = '';
   for (let page = 0; page < 20 && out.length < maxKeys; page++) {
-    const qs = new URLSearchParams({ 'list-type': '2', 'max-keys': '1000' });
+    // SigV4 要求 query 按参数名升序排列，否则签名不一致
+    const qs = new URLSearchParams();
+    if (token) qs.set('continuation-token', token);   // continuation-token < list-type 字母序在前
+    qs.set('list-type', '2');
+    qs.set('max-keys', '1000');
     if (prefix) qs.set('prefix', prefix);
-    if (token) qs.set('continuation-token', token);
     const canonicalUri = '/';   // virtual-hosted 风格：bucket 在 host 里，路径就是 /
     const query = qs.toString();
     const iso = new Date().toISOString();
@@ -817,7 +829,14 @@ async function b2List(c, prefix = '', maxKeys = 1000) {
     const res = await fetch('https://' + host + canonicalUri + '?' + query, {
       method: 'GET', headers: { ...headers, Authorization: authorization },
     });
-    if (!res.ok) { console.error('[bzm] b2 list failed', res.status); break; }
+    if (!res.ok) {
+      let body = '';
+      try { body = (await res.text()).slice(0, 200); } catch (_) {}
+      const code = (body.match(/<Code>([^<]*)<\/Code>/) || [])[1] || '';
+      const msg  = (body.match(/<Message>([^<]*)<\/Message>/) || [])[1] || body.slice(0, 80);
+      const detail = `${res.status} ${msg}${code ? '（' + code + '）' : ''}`.slice(0, 160);
+      throw new ApiError('节点一（B2）读取失败：' + detail, 502, 'b2_list_failed');
+    }
     const xml = await res.text();
     for (const m of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
       const blk = m[1];
@@ -959,7 +978,8 @@ async function crLogin(env, c) {
   return crRefresh(env, c);
 }
 
-/* 列举 Cloudreve 目录下的文件：返回 [{ name, size, url }] */
+/* 列举 Cloudreve 目录下的文件：返回 [{ name, size, url }]
+   出错时抛出 ApiError（调用方均已 try/catch），避免静默返回空列表 */
 async function crListFiles(env, c, dir) {
   const out = [];
   if (!c.crBase || !c.crRefresh) return out;
@@ -969,7 +989,11 @@ async function crListFiles(env, c, dir) {
     const res = await fetch(c.crBase + '/api/v4/file?uri=' + encodeURIComponent(uri) + '&limit=500', {
       headers: { 'Authorization': 'Bearer ' + token, 'Accept': 'application/json' },
     });
-    if (!res.ok) return out;
+    if (!res.ok) {
+      let body = '';
+      try { body = (await res.text()).slice(0, 160); } catch (_) {}
+      throw new ApiError('节点二（Cloudreve）读取失败：HTTP ' + res.status + ' ' + body, 502, 'cr_list_failed');
+    }
     const j = await res.json().catch(() => ({}));
     const list = j?.data?.content || j?.data?.files || j?.content || [];
     for (const it of (Array.isArray(list) ? list : [])) {
@@ -981,7 +1005,11 @@ async function crListFiles(env, c, dir) {
         createdAt: it.created_at || 0,
       });
     }
-  } catch (e) { console.error('[bzm] cr list failed', String(e).slice(0, 100)); }
+  } catch (e) {
+    if (e instanceof ApiError) throw e;
+    console.error('[bzm] cr list failed', String(e).slice(0, 100));
+    throw new ApiError('节点二（Cloudreve）读取失败：' + String(e?.message || e).slice(0, 120), 502, 'cr_list_failed');
+  }
   return out;
 }
 
@@ -2421,22 +2449,32 @@ async function handleApi(request, env, c, path, me) {
         return 'other';
       };
       let items = [];
+      let nodeError = '';
       if (node === 'n1') {
         if (!c.b2KeyId) throw new ApiError('节点一未配置', 503, 'node1_unconfigured');
-        const objs = await b2List(c, '', 2000);
-        items = objs.map(o => ({ name: o.key, size: o.size, kind: classify(o.key), node: 'n1' }));
+        try {
+          const objs = await b2List(c, '', 2000);
+          items = objs.map(o => ({ name: o.key, size: o.size, kind: classify(o.key), node: 'n1' }));
+        } catch (e) {
+          // 列举失败不吞掉：把原因带回前端，但页面结构仍然正常渲染
+          nodeError = (e && e.message) ? String(e.message) : '节点一读取失败';
+        }
       } else {
         const cr = await getCloudreve(env);
         if (!cr.base || !cr.refresh) throw new ApiError('节点二未配置', 503, 'node2_unconfigured');
-        const list = await crListFiles(env, c, cr.dir || '');
-        items = list.map(f => ({ name: f.name, size: f.size, kind: classify((cr.dir || '') + '/' + f.name), node: 'n2', url: f.url }));
+        try {
+          const list = await crListFiles(env, c, cr.dir || '');
+          items = list.map(f => ({ name: f.name, size: f.size, kind: classify((cr.dir || '') + '/' + f.name), node: 'n2', url: f.url }));
+        } catch (e) {
+          nodeError = (e && e.message) ? String(e.message) : '节点二读取失败';
+        }
       }
       // 按分类过滤 + 汇总
       const filtered = items.filter(i => want(i.kind));
       const total = filtered.reduce((a, b) => a + (b.size || 0), 0);
       const count = {};
       for (const i of items) count[i.kind] = (count[i.kind] || 0) + 1;
-      return ok({ items: filtered, total, count, node });
+      return ok({ items: filtered, total, count, node, nodeError });
     }
 
     /* 测试节点二连通性：用 refresh token 换一次真实 access token，并再次落库轮换后的 token */

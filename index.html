@@ -1320,6 +1320,7 @@ body.preview-mode .preview-exit{display:block}
 
 /* ---------------- 基础 ---------------- */
 const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
 const state = {
   uploadNode: '',
   boot: null, me: null, route: null, page: 1, q: '', build: '',
@@ -2985,10 +2986,10 @@ function parseCapeImage(img) {
 
 /* 视图：皮肤中心 */
 async function viewSkins(){
-  if (!needLogin()) return;
+  const logged = !!state.me;
   $('#app').innerHTML = loadingHtml('加载中…');
   let d;
-  try { d = await api('/api/skins?scope=mine'); }
+  try { d = await api('/api/skins?scope=' + (logged ? 'mine' : 'public')); }
   catch (e) { $('#app').innerHTML = `<div class="card empty">${esc(e.message)}</div>`; return; }
   const items = d.items || [];
   const skinItems = items.filter(x => x.kind === 'skin');
@@ -2998,8 +2999,8 @@ async function viewSkins(){
     <div class="page-head"><h1>皮肤中心</h1>
       <span class="sub">皮肤 3D 预览 · 披风自动解析鞘翅</span>
       <span class="spacer"></span>
-      <button class="btn primary sm" id="addSkin">上传皮肤</button>
-      <button class="btn sm" id="addCape">上传披风</button></div>
+      ${logged ? '<button class="btn primary sm" id="addSkin">上传皮肤</button>' : ''}
+      ${logged ? '<button class="btn sm" id="addCape">上传披风</button>' : '<button class="btn sm" id="skinLogin">登录后上传</button>'}</div>
     <div class="card" style="padding:16px">
       <div class="seg" style="margin-bottom:14px">
         <button class="on" data-tab="skin">皮肤（${skinItems.length}）</button>
@@ -3027,8 +3028,9 @@ async function viewSkins(){
       </div>
     </div>`;
 
-  $('#addSkin').onclick = () => skinUploadDialog('skin');
-  $('#addCape').onclick = () => skinUploadDialog('cape');
+  const as = $('#addSkin'); if (as) as.onclick = () => skinUploadDialog('skin');
+  const ac = $('#addCape'); if (ac) ac.onclick = () => skinUploadDialog('cape');
+  const sl = $('#skinLogin'); if (sl) sl.onclick = () => go('#/login');
   $$('#app [data-tab]').forEach(b => b.onclick = () => {
     $$('#app [data-tab]').forEach(x => x.classList.toggle('on', x === b));
     renderSkinList(b.dataset.tab);
@@ -3090,7 +3092,7 @@ async function viewSkins(){
           <small>${fmtSize(x.size)} · 消耗 ${x.cost} 积分</small></div>
         <div class="skin-ops">
           <button class="btn sm" data-dl="${esc(x.id)}" data-url="${esc(x.url)}" data-name="${esc(x.name)}">下载</button>
-          <button class="btn sm danger" data-del="${esc(x.id)}">删除</button>
+          ${x.mine ? `<button class="btn sm danger" data-del="${esc(x.id)}">删除</button>` : ''}
         </div>
       </div>`).join('')}</div>`;
     $$('#skinList [data-dl]').forEach(b => b.onclick = () => {
