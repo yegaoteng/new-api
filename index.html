@@ -2033,7 +2033,7 @@ async function refreshNodes(){
   try {
     const d = await api('/api/storage/nodes');
     const nodes = d.nodes || [];
-    box.innerHTML = '<div class="np-title">上传节点（点击选择）</div>' + nodes.map(n => {
+    box.innerHTML = '<div class="np-title">上传节点</div>' + nodes.map(n => {
       const pct = Math.max(0, Math.min(100, Number(n.pct) || 0));
       const hot = pct >= 90;
       const sel = state.uploadNode === n.key;
@@ -2043,7 +2043,7 @@ async function refreshNodes(){
           <span class="np-pct${hot ? ' hot' : ''}">${pct.toFixed(1)}%</span></div>
         <div class="np-bar"><div class="np-fill${hot ? ' hot' : ''}" style="width:${pct}%"></div></div>
       </div>`;
-    }).join('') + '<div class="np-note">不选则自动：默认节点满后切另一个；未配置/已满的节点不可选</div>';
+    }).join('') + '<div class="np-note">不选则自动切换</div>';
     box.querySelectorAll('.np-pick').forEach(el => el.onclick = () => {
       const k = el.dataset.node;
       const meta = (nodes.find(n => n.key === k) || {});
@@ -2065,8 +2065,8 @@ function renderModFile(){
        <div class="up-actions">
          <button class="btn sm ghost" id="modFileRe">↻ 重新上传</button>
          <button class="btn sm danger" id="modFileDel">🗑 取消上传</button></div>
-       `
-    : '';
+       <div class="hint" style="margin-top:6px">删除已上传文件将从节点移除，并扣除 10 积分；发布之后不会扣除。</div>`
+    : '<div class="hint">未选择文件，发布后其他人只能看到模组信息，无法下载。</div>';
 
   // 取消上传：调用后端删除节点文件 + 扣 10 积分
   const cancel = async () => {
@@ -2593,7 +2593,7 @@ async function viewModNew(editId){
       <div class="field"><label>模组文件（可选，选了就能下载）</label>
         <button class="btn sm" id="mAddFile">📦 选择 .jar / .zip / .mrpack</button>
         <div style="margin-top:10px" id="modFileBox"></div>
-        <div class="hint" style="margin-top:6px">单个不超过 ${(state.boot&&state.boot.maxModMB)||30}MB。</div>
+        <div class="hint" style="margin-top:6px">单个不超过 ${(state.boot&&state.boot.maxModMB)||30}MB，上传完成后可取消上传或重新上传。</div>
         <div class="quota-box" id="quotaBox"></div>
         <div class="node-panel" id="nodePanel"></div></div>
       <div class="field"><label>依赖模组（可选）</label>
@@ -2661,7 +2661,7 @@ async function refreshQuotaHint(){
     if (!q) { box.innerHTML = ''; return; }
     const usedPct = Math.max(0, Math.min(100, Number(q.pct) || 0));
     const hot = usedPct >= 90;
-    const pppm = Number(q.pointsPerMB) || 1;
+    const pppm = Number(q.pointsPerMB) || 1250;
     const remMB = (Number(q.remaining) / (1024*1024)).toFixed(1);
     const totMB = (Number(q.quota) / (1024*1024)).toFixed(1);
     const usdMB = (Number(q.used) / (1024*1024)).toFixed(1);
@@ -2903,14 +2903,14 @@ function createSkinRenderer(canvas, img, opts = {}) {
     return cubes;
   }
 
-  const o = { capeImg: opts.capeImg || null, elytraImg: opts.elytraImg || null, wearCape: !!opts.wearCape, wearElytra: !!opts.wearElytra };
   function render() {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    const cubes = buildCubes(img, o.capeImg, o.wearCape);
+    const cubes = buildCubes(img, opts.capeImg, opts.wearCape);
     for (const c of cubes) drawBox(c, img);
-    if (o.capeImg && o.wearCape) drawCape(o.capeImg);
-    if (o.elytraImg && o.wearElytra) drawElytra(o.elytraImg);
+    // 披风：画在身体后面
+    if (opts.capeImg && opts.wearCape) drawCape(opts.capeImg);
+    if (opts.elytraImg && opts.wearElytra) drawElytra(opts.elytraImg);
   }
   function drawCape(capeImg) {
     const w = 8, h = 12;
@@ -2970,7 +2970,7 @@ function createSkinRenderer(canvas, img, opts = {}) {
   canvas.addEventListener('pointerup', e => { dragging = false; });
   canvas.addEventListener('pointerleave', () => { dragging = false; });
 
-  return { start, stop, render, opts: o, setYaw: v => { yaw = v; }, getYaw: () => yaw, toggleAuto: () => { auto = !auto; } };
+  return { start, stop, render, setYaw: v => { yaw = v; }, getYaw: () => yaw, toggleAuto: () => { auto = !auto; } };
 }
 
 /* 披风图解析：自动区分鞘翅(elytra) 与 普通披风
@@ -3188,7 +3188,7 @@ async function viewMe(){
             <button class="btn sm" id="pickAvatar">上传</button></div>
           <div class="hint" style="margin-top:5px">也可直接粘贴图片链接。</div></div>
         <button class="btn primary" id="saveProfile">保存资料</button></div>
-      <div class="section" style="border-top:1px solid var(--line);padding-top:14px"><h3>皮肤 / 披风</h3><div class="hint" style="margin-bottom:10px">上传皮肤或披风，3D 预览、支持直链。</div><button class="btn" id="gotoSkins">进入皮肤中心</button></div>
+      <div class="section" style="border-top:1px solid var(--line);padding-top:14px"><h3>发布</h3><div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn primary" id="mePost">发布帖子</button><button class="btn primary" id="meMod">发布模组</button><button class="btn" id="gotoSkins">皮肤中心</button></div></div>
       <div class="section" style="border-top:1px solid var(--line);padding-top:14px"><h3>每日签到</h3>
         <div class="hint" id="ptHint" style="margin-bottom:8px">加载中…</div>
         <button class="btn primary" id="checkinBtn" disabled>签到领积分</button></div>
@@ -3197,7 +3197,7 @@ async function viewMe(){
           <div class="qb-head"><b>模组存储</b><span class="qb-pct">已用 ${(d.quota.used/1048576).toFixed(1)} / ${(d.quota.quota/1048576).toFixed(1)} MB</span></div>
           <div class="qbar ${d.quota.pct>=90?'hot':''}"><i style="width:${Math.min(100,d.quota.pct)}%"></i></div>
           <div class="qb-foot">剩余 ${(d.quota.remaining/1048576).toFixed(1)} MB · 当前积分 ${d.quota.points}
-            · 积分可用于扩容（${d.quota.pointsPerMB||1} 积分/MB）</div>
+            · 积分可用于扩容（${d.quota.pointsPerMB||1250} 积分/MB）</div>
         </div></div>` : ''}
       ${u.hasPassword ? `<div class="section"><h3>修改密码</h3>
         <div class="row2"><div class="field"><label>原密码</label><input class="input" type="password" id="oldPw"></div>
@@ -3218,9 +3218,11 @@ async function viewMe(){
     try { await api('/api/auth/logout', { method:'POST' }); } catch (_) {}
     state.me = null; updateTop(); toast('已退出登录', 'ok'); go('#/community');
   };
-  // 皮肤中心入口
+  // 皮肤中心与发布入口
   const gs = $('#gotoSkins');
   if (gs) gs.onclick = () => go('#/skins');
+  const pb = $('#mePost'); if (pb) pb.onclick = () => go('#/new');
+  const ml = $('#meMod');  if (ml) ml.onclick = () => go('#/mod/new');
   // 每日签到：加载积分状态并绑定点击
   (async () => {
     const hint = $('#ptHint'), btn = $('#checkinBtn');

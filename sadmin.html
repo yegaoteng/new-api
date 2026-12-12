@@ -239,7 +239,7 @@ async function renderDashboard(){
       <h2 class="page-title">信息概览</h2>
       <p class="page-sub">社区整体运行状态 · 构建 ${esc(d.build||'')}</p>
       <div class="grid">
-        <div class="stat"><div class="n">${d.totalContent||0}</div><div class="l">总帖子（含模组）</div></div>
+        <div class="stat"><div class="n">${d.totalContent||0}</div><div class="l">总内容</div></div>
         <div class="stat"><div class="n">${d.posts||0}</div><div class="l">普通帖子</div></div>
         <div class="stat"><div class="n">${d.mods||0}</div><div class="l">模组帖</div></div>
         <div class="stat"><div class="n">${d.users||0}</div><div class="l">总用户数</div></div>
@@ -378,8 +378,8 @@ async function renderNodeFiles(){
     +'<h2 class="page-title">节点文件</h2>'
     +'<p class="page-sub">共 '+(d.items||[]).length+' 个文件 · 合计 '+fmtBytes(d.total||0)+'</p>'
     +'<div class="toolbar">'
-    +'  <button class="btn '+(nfNode==='n1'?'pri':'')+'" data-node="n1">节点一（B2）</button>'
-    +'  <button class="btn '+(nfNode==='n2'?'pri':'')+'" data-node="n2">节点二（Cloudreve）</button>'
+    +'  <button class="btn '+(nfNode==='n1'?'pri':'')+'" data-node="n1">节点一</button>'
+    +'  <button class="btn '+(nfNode==='n2'?'pri':'')+'" data-node="n2">节点二</button>'
     +'</div>'
     +'<div class="toolbar">'+tabBtns+'</div>'
     +'<div class="card" style="padding:6px 12px"><table>'
@@ -537,24 +537,21 @@ async function renderSecurity(){
         ${rowToggle('ann_active','显示公告','关闭后前台不再弹出公告', s.ann_active==='1')}
       </div>
       <div class="card">
-        <h3>节点二（Cloudreve）配置</h3>
-        <p class="page-sub" style="margin-bottom:12px">模组文件优先存节点一（B2，简单可靠），节点一满后自动切换到节点二（Cloudreve，500GB）。
-          使用 refresh token 授权：粘贴一条有效的 refresh_token 即可，系统会自动换取 access token 并在过期前自动续期
-          （Cloudreve 轮换出的新 refresh token 会自动保存）。</p>
+        <h3>节点二配置</h3>
+        <p class="page-sub" style="margin-bottom:12px">节点一满后自动切到节点二。</p>
         <div class="row" style="margin-bottom:12px">
           <span class="muted">状态：</span>
           <span id="node2State"></span>
         </div>
-        <div class="field-like"><label class="muted">Cloudreve 地址（如 https://pan.example.com）</label>
+        <div class="field-like"><label class="muted">Cloudreve 地址</label>
           <input class="txt" id="crBase" placeholder="https://pan.example.com" style="margin:6px 0 12px"></div>
         <div class="field-like"><label class="muted">Refresh Token</label>
           <textarea class="txt" id="crRefresh" rows="4" placeholder="粘贴 Cloudreve 的 refresh_token（JWT）" style="margin:6px 0 12px;width:100%;font-family:monospace;font-size:12px"></textarea>
-          <div class="muted" style="font-size:12px">留空＝不修改已保存的 token。获取方式：Cloudreve 登录后调用
-            <code>POST /api/v4/session/token/refresh</code>，或从登录接口返回的 <code>refresh_token</code> 字段复制。</div>
+
         </div>
         <div class="row" style="gap:12px;flex-wrap:wrap">
           <div style="flex:1;min-width:180px"><label class="muted">存储目录</label>
-            <input class="txt" id="crDir" placeholder="/community" style="margin:6px 0 12px;width:100%"></div>
+            <input class="txt" id="crDir" placeholder="留空＝根目录" style="margin:6px 0 12px;width:100%"></div>
         </div>
         <div class="row" style="gap:8px;flex-wrap:wrap">
           <button class="btn" id="node2Test">测试连接</button>
@@ -582,12 +579,12 @@ async function renderSecurity(){
     if ($('#crBase')) {
       $('#crBase').value = s.cr_base||'';
       $('#crRefresh').value = '';           // 不回显已保存的 token
-      $('#crDir').value = s.cr_dir||'/community';
+      $('#crDir').value = s.cr_dir||'';
     }
     const n2msg = $('#node2Msg');
     const setMsg = (t, err) => { if (n2msg) { n2msg.textContent = t||''; n2msg.style.color = err ? '#f87171' : 'var(--muted)'; } };
     const n2body = () => {
-      const b = { cr_base: $('#crBase').value.trim(), cr_dir: $('#crDir').value.trim() };
+      const b = { cr_base: $('#crBase').value.trim(), cr_dir: $('#crDir').value.trim().replace(/\/+$/,'') };
       const rt = $('#crRefresh').value.trim();
       if (rt) b.cr_refresh = rt;   // 留空＝不修改已保存的 token
       return b;
@@ -612,7 +609,7 @@ async function renderSecurity(){
     $('#node2Clear').onclick = async () => {
       if(!confirm('确定清除节点二全部配置？已上传到节点二的文件不会自动删除。')) return;
       try {
-        await api('settings',{method:'POST',body:{cr_base:'',cr_refresh:null,cr_dir:'/community'}});
+        await api('settings',{method:'POST',body:{cr_base:'',cr_refresh:null,cr_dir:''}});
         setMsg('已清除节点二配置'); toast('已清除','ok'); renderSecurity();
       } catch(e){ setMsg('清除失败：'+e.message, true); toast(e.message,1); }
     };

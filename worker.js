@@ -1,7 +1,5 @@
 // ============================================================
 // 不知名社区 · Cloudflare Worker
-// 零 npm 依赖：D1（结构化数据）+ KV（会话/验证码/OAuth state/限流）
-//            + B2 S3 兼容 API（图片，自实现 SigV4）+ Brevo（邮件）+ Prism（OAuth）
 // ============================================================
 import HTML from './index.html';
 import SADMIN_HTML from './sadmin.html';
@@ -35,7 +33,6 @@ const cfg = (env) => ({
   brevoLogin:     env.BREVO_LOGIN_EMAIL || '',
   brevoFrom:      env.BREVO_FROM_EMAIL || '',
   brevoName:      env.BREVO_FROM_NAME || '不知名社区',
-  // 域名白名单（HOST_CHECK=off 可临时关闭，默认开启）
   hostCheck:      env.HOST_CHECK !== 'off',
   allowedHosts:   (env.ALLOWED_HOSTS || 'comm.ffurry.cc.cd').split(',').map(s => s.trim().toLowerCase()).filter(Boolean),
   // 签到奖励积分区间（含）
@@ -54,13 +51,10 @@ const cfg = (env) => ({
   // ---------- 存储节点 ----------
   // 节点一：Backblaze B2（容量 10GB）
   node1CapBytes:  Math.max(1, parseInt(env.NODE1_CAP_GB || '10', 10) || 10) * 1024 * 1024 * 1024,
-  // 节点二：Cloudreve v4（容量固定 500GB，账号在后台 /sadmin 配置）
   node2CapBytes:  500 * 1024 * 1024 * 1024,
-  // 切换阈值：使用率 >= 该比例(%) 视为该节点满，自动切下一个
   nodeSwitchPct:  clamp(parseInt(env.NODE_SWITCH_PCT || '98', 10), 50, 100),
 
   // ---------- 积分 → 存储空间换算 ----------
-  // 1250 积分可兑换 1MB（即 1250 积分 = 1MB，默认）
   pointsPerMB:    Math.max(0, parseFloat(env.POINTS_PER_MB || '1250') || 1250),  // 每 MB 需要多少积分
   baseQuotaMB:    Math.max(0, parseInt(env.BASE_QUOTA_MB || '0', 10) || 0),    // 每位用户的基础额度
   cancelPenalty:  Math.max(0, parseInt(env.CANCEL_PENALTY_POINTS || '10', 10) || 0), // 未发布取消罚分
@@ -76,7 +70,6 @@ const cfg = (env) => ({
 const clamp = (n, lo, hi) => Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : lo;
 const now = () => Math.floor(Date.now() / 1000);
 const uid = () => crypto.randomUUID();
-// 北京时间（UTC+8）的日期串，签到判定「今天」用它，避免 UTC 零点跳过一天
 const cnDate = () => {
   const d = new Date(Date.now() + 8 * 3600 * 1000);
   return d.toISOString().slice(0, 10);
@@ -124,7 +117,6 @@ function asArray(v, max = 30, itemMax = 80) {
 }
 function parseJSON(s, fallback) { try { const v = JSON.parse(s); return Array.isArray(v) ? v : fallback; } catch { return fallback; } }
 function excerpt(body, n = 140) {
-  // Markdown 正文可能含 <video>/<details> 等内联 HTML，摘要只保留纯文字
   return cleanText(body, 4000)
     .replace(/<[^>]*>/g, ' ')
     .replace(/[#*`>\[\]()!]/g, '')
@@ -215,7 +207,6 @@ async function ensureModColumns(env, force = false) {
   const safeCols = Array.isArray(cols) ? cols : [];
   const ready = MOD_COLUMNS.every(([n]) => safeCols.includes(n));
   const state = { cols: safeCols, added, note, ready };
-  // 只有成功才缓存：探测失败/DDL 失败时下次请求会重试，不把故障固化
   if (ready) {
     modSchemaState = state;
     try { await env.KV.put(MOD_SCHEMA_KEY, 'ok'); } catch {}
@@ -228,7 +219,6 @@ async function ensureOtherColumns(env, force = false) {
   if (otherSchemaState && !force) return otherSchemaState;
   const result = { tables: {}, ready: true, note: '' };
 
-  // 1) 先确保辅助表存在（不依赖 schema.sql 版本）
   const DDL = [
     `CREATE TABLE IF NOT EXISTS settings (
        k TEXT PRIMARY KEY, v TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL DEFAULT 0)`,
@@ -297,7 +287,7 @@ const SETTINGS_DEFAULTS = {
   ann_active:       '1',   // 公告是否启用
   cr_base:          'https://yun.135153.xyz',    // 节点二（Cloudreve）地址，如 https://pan.example.com
   cr_refresh:       'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoicmVmcmVzaCIsInN1YiI6InFQZVNPIiwiZXhwIjoxNzk4MjA4ODg3LCJuYmYiOjE3OTY5OTkyODcsInN0YXRlX2hhc2giOiJmWXhuK0lzeTNIa1JsMWxWZkZpcEQyUEc1SGFaVFAzWWVRb3MzeXQrcTQ0PSIsInJvb3RfdG9rZW5faWQiOiIxZTY3MWM2ZC1jYjUwLTRlNDQtOGY4NS04MDQ0ZGNkYWNmNjcifQ.nuBejPCtfrx2W6nMBImS4njGctZn0ejnr1dBg-wzHmM',    // 节点二 refresh_token（不回传前端，刷新后自动轮换落库）
-  cr_dir:           '/mcmod', // 存储目录
+  cr_dir:           '/', // 存储目录，根目录
 };
 const SECRET_KEYS = new Set(['cr_refresh']);   // 这些键不会回传给前端
 async function getSettings(env) {
@@ -314,7 +304,7 @@ async function getCloudreve(env) {
   return {
     base:    String(s.cr_base || '').replace(/\/+$/, ''),
     refresh: String(s.cr_refresh || '').trim(),
-    dir:     (String(s.cr_dir || '/community').replace(/\/+$/, '') || '/community'),
+    dir:     String(s.cr_dir == null ? '' : s.cr_dir).trim().replace(/\/+$/, ''),
   };
 }
 async function setSetting(env, k, v) {
@@ -402,7 +392,6 @@ async function rateLimit(env, key, seconds) {
     await env.KV.put(`rl:${key}`, '1', { expirationTtl: seconds });
   } catch (e) {
     if (e instanceof ApiError) throw e;
-    // KV 写入配额耗尽 / 绑定异常时降级为「不限流」，核心功能不该跟着挂
     console.error('[bzm] rateLimit KV 不可用，本次跳过限流', e);
   }
 }
@@ -506,7 +495,6 @@ async function prismLogin(request, env, c) {
   const state = uid();
   await env.KV.put(`oauth_state:${state}`, JSON.stringify({ t: now() }), { expirationTtl: 300 });
 
-  // 新版 Auth Login 端点在 /oauth/*（无 /api 前缀），使用标准授权码流程，无 PKCE
   const u = new URL(`${c.prismBase}/oauth/authorize`);
   u.searchParams.set('response_type', 'code');
   u.searchParams.set('client_id', c.prismId);
@@ -531,15 +519,12 @@ async function prismCallback(request, env, c) {
   await env.KV.delete(`oauth_state:${state}`);
 
   try {
-    // Auth Login 标准授权码流程：无 PKCE，仅 code + client 凭据 + redirect_uri
     const form = new URLSearchParams({
       grant_type: 'authorization_code', code,
       redirect_uri: c.prismRedirect,
       client_id: c.prismId, client_secret: c.prismSecret,
     });
 
-    // 端点均为 /oauth/*（新版 Auth Login 无 /api 前缀）。
-    // 若与本站同 zone，公网子请求可能被边缘规则干扰，故优先走 Service Binding(env.PRISM)。
     const useSB = !!(env.PRISM && typeof env.PRISM.fetch === 'function');
     const httpsHdr = { 'X-Forwarded-Proto': 'https', 'X-Forwarded-Ssl': 'on' };
     const prismFetch = (p, init) => {
@@ -577,7 +562,6 @@ async function prismCallback(request, env, c) {
         const errCode = j && (j.error || '');
         const errDesc = j && (j.error_description || '');
         tlog.push(a.p + ':' + r.status + (errCode ? ' ' + errCode : ''));
-        // 业务类错误：凭据/授权码问题，换请求头也没用，直接带描述失败
         if (/invalid_client|invalid_grant|invalid_request|unsupported_grant_type/.test(errCode)) {
           const hint = errCode === 'invalid_client'
             ? '：App ID / 密钥不正确，请核对 PRISM_CLIENT_ID / PRISM_CLIENT_SECRET'
@@ -596,7 +580,6 @@ async function prismCallback(request, env, c) {
       throw new Error('换取令牌失败' + hint + '：' + (tlog.join(' | ').slice(0, 260) || '无响应'));
     }
 
-    // 取用户信息：/oauth/userinfo，Bearer token
     const uiPaths = [
       { p: '/oauth/userinfo', h: { 'Authorization': 'Bearer ' + td.access_token, 'Accept': 'application/json' } },
       { p: '/oauth/userinfo', h: { 'Authorization': 'Bearer ' + td.access_token, 'Accept': 'application/json', ...httpsHdr } },
@@ -614,7 +597,6 @@ async function prismCallback(request, env, c) {
     }
     if (!p) throw new Error('获取用户信息失败：' + ulog.join(' | ').slice(0, 260));
 
-    // Auth Login 用户字段：{ id, username, name, email, avatar }
     const email = normEmail(p.email);
     if (!EMAIL_RE.test(email)) throw new Error('授权账号未返回有效邮箱，无法建立本地账号');
     const prismSub = String(p.id || p.sub || '').slice(0, 64) || null;
@@ -753,7 +735,7 @@ async function b2List(c, prefix = '', maxKeys = 1000) {
     const qs = new URLSearchParams({ 'list-type': '2', 'max-keys': '1000' });
     if (prefix) qs.set('prefix', prefix);
     if (token) qs.set('continuation-token', token);
-    const canonicalUri = '/' + c.b2Bucket;      // 桶级列举：/bucket?list-type=2
+    const canonicalUri = '/';   // virtual-hosted 风格：bucket 在 host 里，路径就是 /
     const query = qs.toString();
     const iso = new Date().toISOString();
     const amzDate = iso.replace(/[:-]|\.\d{3}/g, '');
@@ -773,7 +755,7 @@ async function b2List(c, prefix = '', maxKeys = 1000) {
     const kSigning = await hmac(kService, 'aws4_request');
     const signature = toHex(await hmac(kSigning, stringToSign));
     const authorization = `AWS4-HMAC-SHA256 Credential=${c.b2KeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
-    const res = await fetch(`https://${host}${canonicalUri}?${query}`, {
+    const res = await fetch('https://' + host + canonicalUri + '?' + query, {
       method: 'GET', headers: { ...headers, Authorization: authorization },
     });
     if (!res.ok) { console.error('[bzm] b2 list failed', res.status); break; }
@@ -790,17 +772,16 @@ async function b2List(c, prefix = '', maxKeys = 1000) {
   return out.slice(0, maxKeys);
 }
 function decodeXml(s) {
-  return String(s).replace(/</g, '<').replace(/>/g, '>').replace(/"/g, '"')
-    .replace(/'/g, "'").replace(/&/g, '&');
+  return String(s)
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+    .replace(/&amp;/g, '&');
 }
-// 图片：只校验代理域名前缀（社区配图、模组封面、头像共用）
 function safeImageUrl(env, c, u) { return safeProxyUrl(c, u); }
-// 模组文件：额外要求落在 mods/ 或 Cloudreve 节点前缀下
 function safeModFileUrl(c, u) {
   if (typeof u !== 'string' || u.length >= 600 || u.includes('\n')) return '';
   const base = `${c.publicBase}${c.proxyAlias}/mods/`;
   if (u.startsWith(base)) return u;
-  // 节点二的 Cloudreve 直链（c.crBase 由 handleApi 入口从 settings 填充）
   if (c.crBase && u.startsWith(c.crBase + '/')) return u;
   return '';
 }
@@ -831,7 +812,6 @@ async function nodeUsage(env, c, force = false) {
     }
   } catch { /* 表还没建时忽略 */ }
 
-  // B2 桶内真实占用（含历史遗留文件，DB 里没有记账的）
   const fresh = force || !nodeUsageCache.data || now() - nodeUsageCache.at > 300;
   if (fresh && out.n1.online) {
     try {
@@ -842,7 +822,7 @@ async function nodeUsage(env, c, force = false) {
   }
   if (fresh && out.n2.online) {
     try {
-      const objs = await crListFiles(env, c, c.crDir || '/mcmod');
+      const objs = await crListFiles(env, c, c.crDir || '');
       const real = objs.reduce((s, o) => s + (o.size || 0), 0);
       if (real > out.n2.used) out.n2.used = real;
     } catch (e) { console.error('[bzm] cr usage failed', String(e).slice(0, 100)); }
@@ -895,7 +875,6 @@ async function crRefresh(env, c) {
     console.error('[bzm] cloudreve refresh failed', res.status, String(text).slice(0, 300));
     throw new ApiError('节点二 refresh token 已失效，请在后台「安全设置」重新粘贴一条', 502, 'node2_refresh_failed');
   }
-  // access_token 过期时间：优先解析 access_expires，否则默认 1 小时
   let exp = now() + 3600;
   const raw = d?.access_expires || d?.expires_in;
   const t = Date.parse(raw || '');
@@ -927,7 +906,7 @@ async function crListFiles(env, c, dir) {
   if (!c.crBase || !c.crRefresh) return out;
   try {
     const token = await crLogin(env, c);
-    const uri = 'cloudreve://my' + (dir === '/' ? '' : dir);
+    const uri = 'cloudreve://my' + (dir ? dir : '');
     const res = await fetch(c.crBase + '/api/v4/file?uri=' + encodeURIComponent(uri) + '&limit=500', {
       headers: { 'Authorization': 'Bearer ' + token, 'Accept': 'application/json' },
     });
@@ -950,7 +929,7 @@ async function crListFiles(env, c, dir) {
 /* 上传文件到 Cloudreve：先建上传会话拿 storage policy 直传地址，再 PUT，最后回调确认 */
 async function crUpload(env, c, key, buf, name) {
   const token = await crLogin(env, c);
-  const dir = c.crDir || '/community';
+  const dir = (c.crDir || '').replace(/\/+$/, '');
   const fileName = cleanFileName(name || key.split('/').pop() || 'file.bin', 'bin').replace(/\.bin$/, '');
   const size = buf.byteLength;
 
@@ -958,7 +937,7 @@ async function crUpload(env, c, key, buf, name) {
   const create = await fetch(c.crBase + '/api/v4/file/upload', {
     method: 'PUT',
     headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json', 'Accept': 'application/json' },
-    body: JSON.stringify({ path: dir + '/' + fileName, size, policy_id: '' }),
+    body: JSON.stringify({ path: (dir ? dir : '') + '/' + fileName, size, policy_id: '' }),
   });
   const cj = await create.json().catch(() => ({}));
   const sessionId = cj?.data?.session_id || cj?.session_id;
@@ -983,8 +962,7 @@ async function crUpload(env, c, key, buf, name) {
     const cbd = await cb.json().catch(() => ({}));
     finalUrl = cbd?.data?.url || cbd?.data?.file?.url || '';
   }
-  // CF 侧无法保证 Cloudreve 公网直链，这里记录可下载的相对路径
-  return finalUrl || (c.crBase + dir + '/' + encodeURIComponent(fileName));
+  return finalUrl || (c.crBase + (dir ? dir : '') + '/' + encodeURIComponent(fileName));
 }
 
 /* 删除某节点上的文件（取消发布 / 删除模组时回收空间） */
@@ -993,7 +971,7 @@ async function nodeDelete(env, c, node, key, url) {
   try {
     if (node === 'n2' && c.crBase) {
       const token = await crLogin(env, c);
-      const path = key.startsWith('/') ? key : (c.crDir + '/' + key);
+      const path = key.startsWith('/') ? key : ((c.crDir||'').replace(/\/$/,'') + '/' + key);
       await fetch(c.crBase + '/api/v4/file/delete', {
         method: 'DELETE',
         headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' },
@@ -1001,7 +979,6 @@ async function nodeDelete(env, c, node, key, url) {
       });
       return true;
     }
-    // 节点一 B2：DELETE 对象（SigV4 签名，DELETE 无 body）
     if (c.b2KeyId && c.b2AppKey && c.b2Bucket) {
       const region = c.b2Region || deriveRegion(c.b2Endpoint);
       const host = `${c.b2Bucket}.${c.b2Endpoint}`;
@@ -1097,8 +1074,6 @@ function modHeat(m, c) {
   const downloads = Number(m.downloads || 0), views = Number(m.views || 0);
   return downloads * c.hotWeightDownload + views * c.hotWeightView;
 }
-// 文件名清洗：去路径、只留 ASCII 安全字符，防止签名 URL 里出现控制字符/斜杠
-// 依赖模组：[{ name, url? }]，最多 20 项。name 必填；url 只放行 http(s) 或站内 #/mod/ 链接。
 function cleanDependencies(v) {
   if (!Array.isArray(v)) return [];
   const out = [];
@@ -1113,11 +1088,9 @@ function cleanDependencies(v) {
   }
   return out;
 }
-// 模组介绍图：最多 9 张，和帖子配图一样只放行本站代理域名的链接
 function cleanGallery(c, v) {
   if (!Array.isArray(v)) return [];
   const out = [];
-  // 先遍历（最多 30 项防滥用）、过滤与去重，最后才截断到 9 张
   for (const x of v.slice(0, 30)) {
     const u = safeProxyUrl(c, x);
     if (u && !out.includes(u)) out.push(u);
@@ -1198,7 +1171,6 @@ async function handleApi(request, env, c, path, me) {
   const pageOf = (u) => clamp(parseInt(u.searchParams.get('page') || '1', 10) || 1, 1, 100000);
   const qOf = (u) => cleanText(u.searchParams.get('q') || '', 60);
 
-  // 节点二（Cloudreve）配置来自 settings 表（后台 /sadmin 可改），合并进 c
   try {
     const cr = await getCloudreve(env);
     c.crBase = cr.base;
@@ -1206,7 +1178,6 @@ async function handleApi(request, env, c, path, me) {
     c.crDir = cr.dir;
   } catch { /* 保持默认（空），节点二不可用 */ }
 
-  // 旧库自动补列 / 建表（含 settings / announcements / ip_bans / mod_files / visits）
   let schema = null;
   try { schema = await ensureModColumns(env, path === '/api/diag/schema'); } catch { /* 不阻断 */ }
   if (path === '/api/diag/schema') {
@@ -1239,7 +1210,6 @@ async function handleApi(request, env, c, path, me) {
       },
     });
   }
-  // 一键自检：真实跑一遍依赖，把失败原文回出来（已脱敏，不含任何密钥）
   if (path === '/api/diag') {
     const out = { build: BUILD_TAG, time: now(), steps: [], bindings: {}, secrets: {}, lastError: lastError ? redact(lastError) : null };
     const step = async (name, fn) => {
@@ -1269,7 +1239,6 @@ async function handleApi(request, env, c, path, me) {
     }
     await step('count_posts', async () => (await env.DB.prepare('SELECT COUNT(*) AS n FROM posts').first())?.n);
     await step('count_users', async () => (await env.DB.prepare('SELECT COUNT(*) AS n FROM users').first())?.n);
-    // 只 EXPLAIN，不真的插数据：能验证 INSERT 的列是否齐全
     await step('explain_insert_post', async () => {
       await env.DB.prepare(`EXPLAIN INSERT INTO posts
         (id,author_id,title,body,format,images,views,likes,comment_count,status,created_at,updated_at)
@@ -1290,7 +1259,6 @@ async function handleApi(request, env, c, path, me) {
       : `有 ${bad.length} 项失败，先看失败项的 error 原文`;
     return ok(out);
   }
-  // 强制重新探测一次，给排障用（GET、无鉴权、只回列名不回任何数据）
   if (path === '/api/diag/schema') {
     return ok({
       columns: schema?.cols || [],
@@ -1304,7 +1272,6 @@ async function handleApi(request, env, c, path, me) {
   }
   if (path === '/api/bootstrap') {
     const settings = await getSettings(env);
-    // 公告：取当前启用的最新一条（含 version 供前端做"公告更新后重新弹出"）
     let announcement = null;
     if (settings.ann_active === '1') {
       try {
@@ -1494,7 +1461,6 @@ async function handleApi(request, env, c, path, me) {
       points: Number(u.points || 0),
     }, quota });
   }
-  // 每日签到：北京时间（UTC+8）判定「今天」，每天一次，随机积分
   if (path === '/api/checkin' && method === 'POST') {
     const u = await requireUser(request, env);
     const date = cnDate();
@@ -1582,7 +1548,6 @@ async function handleApi(request, env, c, path, me) {
       .bind(me ? me.id : null, me ? me.id : null, id).first();
     if (!r) throw new ApiError('帖子不存在或已隐藏', 404, 'not_found');
 
-    // 热度：按点进帖子的次数累加，同一访客 N 秒内只计一次
     let counted = false;
     if (c.hotDedup > 0) {
       const visitor = me ? `u:${me.id}` : `ip:${hashIp(request.headers.get('CF-Connecting-IP') || 'anon')}`;
@@ -1666,7 +1631,6 @@ async function handleApi(request, env, c, path, me) {
     await env.DB.prepare('UPDATE posts SET comment_count=comment_count+1 WHERE id=?').bind(id).run();
     return ok({ id: cid, createdAt: t });
   }
-  // 删除自己的评论（作者本人或管理员）；软删保留审计，列表只查 status='normal'
   if ((m = path.match(/^\/api\/comments\/([a-f0-9-]{36})\/delete$/)) && method === 'POST') {
     const u = await requireUser(request, env);
     const cRow = await env.DB.prepare('SELECT author_id,post_id,status FROM comments WHERE id=?').bind(m[1]).first();
@@ -1763,7 +1727,6 @@ async function handleApi(request, env, c, path, me) {
         JSON.stringify(versions), JSON.stringify(loaders), JSON.stringify(dependencies),
         fileUrl, fileName, fileSize, String(d.node || 'n1'), t, t).run();
 
-    // 标记该文件已发布（不再允许通过“取消上传”删除并扣分）
     if (d.fileId) {
       try { await env.DB.prepare('UPDATE mod_files SET published=1 WHERE id=? AND user_id=?').bind(String(d.fileId), u.id).run(); } catch {}
     }
@@ -1774,7 +1737,6 @@ async function handleApi(request, env, c, path, me) {
     const r = await env.DB.prepare(`SELECT m.*,u.username,u.display_name,u.avatar FROM mods m
       JOIN users u ON u.id=m.author_id WHERE m.id=?`).bind(m[1]).first();
     if (!r) throw new ApiError('模组不存在', 404);
-    // 被管理员删除 / 作者删除：返回占位状态（不暴露内容与下载链接）
     if (r.status !== 'normal') {
       return ok({ mod: {
         id: r.id, status: r.status,
@@ -1818,7 +1780,6 @@ async function handleApi(request, env, c, path, me) {
       mine: !!me && me.id === r.author_id, canEdit: canEdit(me, r.author_id),
     } });
   }
-  // 下载计数（每次实际下载 +1，参与模组热度：下载权重更高）
   if ((m = path.match(/^\/api\/mods\/([a-f0-9-]{36})\/download$/)) && method === 'POST') {
     const r = await env.DB.prepare('SELECT id,file_url FROM mods WHERE id=? AND status=\'normal\'').bind(m[1]).first();
     if (!r || !r.file_url) throw new ApiError('模组文件不存在', 404, 'not_found');
@@ -1834,7 +1795,6 @@ async function handleApi(request, env, c, path, me) {
     const isAdmin = u.role === 'admin';
     need(canEdit(u, r.author_id), '只能删除自己发布的模组', 403, 'forbidden');
     await rateLimit(env, `delmod:${u.id}`, 3);
-    // 回收：从文件 URL 反解 key + 删除节点对象 + 删除记账
     const keyFromUrl = (urlStr) => {
       if (!urlStr) return '';
       const base = `${c.publicBase}${c.proxyAlias}/`;
@@ -1845,7 +1805,6 @@ async function handleApi(request, env, c, path, me) {
     const key = keyFromUrl(r.file_url);
     if (key) await nodeDelete(env, c, r.node || 'n1', key, r.file_url);
     try { await env.DB.prepare('DELETE FROM mod_files WHERE user_id=? AND key=?').bind(r.author_id, key).run(); } catch {}
-    // 管理员删除用 'removed' 状态，便于前端显示“已被管理员删除”
     await env.DB.prepare('UPDATE mods SET status=? WHERE id=?')
       .bind(isAdmin && u.id !== r.author_id ? 'removed' : 'deleted', m[1]).run();
     return ok({ deleted: true, byAdmin: isAdmin && u.id !== r.author_id });
@@ -1986,7 +1945,6 @@ async function handleApi(request, env, c, path, me) {
       url = r.url; key = r.key; node = r.node; size = r.size;
     }
 
-    // 积分消耗：按大小换算，倍率 skin=25 / cape=15
     const mult = kind === 'skin' ? 25 : 15;
     const mbCost = Math.ceil((size / MB) * c.pointsPerMB * mult);
     const cost = mbCost + 100 * mult;
@@ -2318,7 +2276,6 @@ async function handleApi(request, env, c, path, me) {
       const d = await readBody();
       const act = String(d.action || '');
       if (act === 'delete') {
-        // 管理员删除：回收空间，状态 'removed'（前端显示"已被管理员删除"）
         const r = await env.DB.prepare('SELECT * FROM mods WHERE id=?').bind(mm[1]).first();
         if (!r) throw new ApiError('模组不存在', 404);
         const base = `${c.publicBase}${c.proxyAlias}/`;
@@ -2345,7 +2302,6 @@ async function handleApi(request, env, c, path, me) {
     /* ---- 安全设置 / 节点二配置 ---- */
     if (path === '/api/sadmin/settings' && method === 'GET') {
       const s2 = await getSettings(env);
-      // refresh token 不回传，只告诉前端「是否已配置」
       const settings = { ...s2 };
       delete settings.cr_refresh;
       settings.cr_refresh_set = !!s2.cr_refresh;
@@ -2367,7 +2323,6 @@ async function handleApi(request, env, c, path, me) {
         await setSetting(env, 'cr_base', base);
         crState.token = null; crState.exp = 0;   // 配置变了就丢弃旧 token
       }
-      // refresh token：留空＝保持不变；传 null 或显式空串 = 清除
       if ('cr_refresh' in d && d.cr_refresh !== null && d.cr_refresh !== undefined && String(d.cr_refresh).trim() !== '') {
         await setSetting(env, 'cr_refresh', String(d.cr_refresh).trim());
         crState.token = null; crState.exp = 0;
@@ -2375,9 +2330,9 @@ async function handleApi(request, env, c, path, me) {
         await setSetting(env, 'cr_refresh', ''); crState.token = null; crState.exp = 0;
       }
       if ('cr_dir' in d) {
-        let dir = normLine(d.cr_dir || '/community', 200) || '/community';
-        if (!dir.startsWith('/')) dir = '/' + dir;
-        dir = dir.replace(/\/+$/, '') || '/community';
+        let dir = normLine(d.cr_dir || '', 200);
+        dir = dir.replace(/\/+$/, '');              // 根目录就是 ''
+        if (dir && !dir.startsWith('/')) dir = '/' + dir;
         await setSetting(env, 'cr_dir', dir);
       }
       const s2 = await getSettings(env);
@@ -2395,9 +2350,13 @@ async function handleApi(request, env, c, path, me) {
       const want = (k) => cat === 'all' || k === cat;
       const classify = (name) => {
         const n = String(name).toLowerCase();
-        if (/^(community|img|avatar)\//.test(n) || /\.(png|jpe?g|gif|webp|avif|svg)$/.test(n)) return 'image';
-        if (/^mods\//.test(n) || /\.(jar|zip|mrpack)$/.test(n)) return 'mod';
-        if (/^skins\//.test(n)) return 'skin';
+        if (/\.(jar|zip|mrpack)$/.test(n)) return 'mod';
+        if (/\.(png|jpe?g|gif|webp|avif|svg)$/.test(n)) {
+          if (/(^|\/)skins\//.test(n) || /skin|cape|elytra/.test(n)) return 'skin';
+          return 'image';
+        }
+        if (/^mods\//.test(n)) return 'mod';
+        if (/(^|\/)skins\//.test(n)) return 'skin';
         return 'other';
       };
       let items = [];
@@ -2408,8 +2367,8 @@ async function handleApi(request, env, c, path, me) {
       } else {
         const cr = await getCloudreve(env);
         if (!cr.base || !cr.refresh) throw new ApiError('节点二未配置', 503, 'node2_unconfigured');
-        const list = await crListFiles(env, c, cr.dir || '/mcmod');
-        items = list.map(f => ({ name: f.name, size: f.size, kind: classify((cr.dir || '/mcmod') + '/' + f.name), node: 'n2', url: f.url }));
+        const list = await crListFiles(env, c, cr.dir || '');
+        items = list.map(f => ({ name: f.name, size: f.size, kind: classify((cr.dir || '') + '/' + f.name), node: 'n2', url: f.url }));
       }
       // 按分类过滤 + 汇总
       const filtered = items.filter(i => want(i.kind));
@@ -2426,7 +2385,6 @@ async function handleApi(request, env, c, path, me) {
       try {
         crState.token = null; crState.exp = 0;
         const token = await crRefresh(env, { crBase: cr.base, crRefresh: cr.refresh, crDir: cr.dir });
-        // 刷新成功说明 token 有效；同时测试一次文件列表接口确认可用
         let detail = 'refresh token 有效';
         try {
           const r = await fetch(cr.base + '/api/v4/file?uri=' + encodeURIComponent('cloudreve://my' + (cr.dir === '/' ? '' : cr.dir)), {
@@ -2452,7 +2410,6 @@ async function handleApi(request, env, c, path, me) {
       need(title.length >= 1, '公告标题不能为空');
       need(body.length >= 1, '公告内容不能为空');
       const id = uid(), t = now();
-      // 新公告 version=1；若指定了 id 则更新并 version+1（触发前端重新弹出）
       if (d.id && /^[a-f0-9-]{36}$/.test(String(d.id))) {
         const old = await env.DB.prepare('SELECT version FROM announcements WHERE id=?').bind(d.id).first();
         if (old) {
@@ -2507,7 +2464,6 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/$/, '') || '/';
 
-    // 域名白名单：只允许 comm.ffurry.cc.cd（本地 wrangler dev 的 localhost / 127.0.0.1 自动放行）
     if (c.hostCheck) {
       const host = (url.hostname || '').toLowerCase();
       const isLocal = host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host.endsWith('.localhost');
@@ -2515,7 +2471,6 @@ export default {
         return fail(`域名未授权：${escapeHtml(url.hostname)}`, 403, 'host_not_allowed');
       }
     }
-    // 写操作做同源校验（CSRF），同源 SPA 之外不允许
     if (['POST', 'PUT', 'DELETE', 'PATCH'].includes(request.method)) {
       const origin = request.headers.get('Origin');
       if (origin && origin !== 'null') {
@@ -2535,7 +2490,6 @@ export default {
       }
       if (path === '/favicon.ico') return new Response(null, { status: 204 });
 
-      // IP 封禁拦截（后台接口与静态页放行，避免管理员被自己锁死）
       const clientIp = request.headers.get('CF-Connecting-IP') || '';
       if (clientIp && !path.startsWith('/api/sadmin/')) {
         try {
@@ -2549,7 +2503,6 @@ export default {
       }
 
       if (path === '/' || /^\/[#a-zA-Z0-9_/-]*$/.test(path) && !path.startsWith('/api/')) {
-        // 前端关闭开关：仅后台与 API 可访问，其余显示维护页
         try {
           const settings = await getSettings(env);
           if (settings.front_open !== '1') {
