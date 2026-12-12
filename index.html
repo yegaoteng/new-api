@@ -2320,6 +2320,8 @@ async function reportDialog(type, id){
 document.addEventListener('click', e => {
   if (e.target.id === 'rCancel') closeModal(null);
   if (e.target.id === 'rOk') closeModal('submit');
+  if (e.target.id === 'skCancel') closeModal(null);
+  if (e.target.id === 'skOk') closeModal('submit');
 });
 
 /* ---------------- 视图：发帖 / 编辑帖子 ---------------- */
@@ -3112,7 +3114,8 @@ async function viewSkins(){
 async function skinUploadDialog(kind){
   const isSkin = kind === 'skin';
   const mult = isSkin ? 25 : 15;
-  const v = await openModal(`<h3>${isSkin ? '上传皮肤' : '上传披风'}</h3>
+  let mode = 'upload';
+  const html = `<h3>${isSkin ? '上传皮肤' : '上传披风'}</h3>
     <p class="desc">皮肤 64×64、披风 64×32（PNG）。积分消耗为模组的 ${mult} 倍。</p>
     <div class="field"><label>名称</label><input class="input" id="skName" placeholder="${isSkin ? '我的皮肤' : '我的披风'}"></div>
     <div class="field"><label>方式</label>
@@ -3126,16 +3129,21 @@ async function skinUploadDialog(kind){
     <div id="skLink" class="hide">
       <div class="field"><label>PNG 直链</label><input class="input" id="skUrl" placeholder="https://.../skin.png"></div>
     </div>
-    <div class="modal-actions"><button class="btn" id="skCancel">取消</button><button class="btn primary" id="skOk">上传</button></div>`);
+    <div class="modal-actions"><button class="btn" id="skCancel">取消</button><button class="btn primary" id="skOk">上传</button></div>`;
+  // openModal 是异步的（返回 Promise），所以「上传 / 直链」模式切换
+  // 必须在这里同步绑定，不能放到 await 之后——那时按钮已经点过了。
+  const p = openModal(html);
+  {
+    const up = $('#skUpload'), lk = $('#skLink');
+    $$('#modalBox [data-mode]').forEach(b => b.onclick = () => {
+      mode = b.dataset.mode;
+      $$('#modalBox [data-mode]').forEach(x => x.classList.toggle('on', x === b));
+      if (up) up.classList.toggle('hide', mode !== 'upload');
+      if (lk) lk.classList.toggle('hide', mode !== 'link');
+    });
+  }
+  const v = await p;
   if (v !== 'submit') return;
-  let mode = 'upload';
-  const up = $('#skUpload'), lk = $('#skLink');
-  $('#modalBox').querySelectorAll('[data-mode]').forEach(b => b.onclick = () => {
-    mode = b.dataset.mode;
-    $('#modalBox').querySelectorAll('[data-mode]').forEach(x => x.classList.toggle('on', x === b));
-    up.classList.toggle('hide', mode !== 'upload');
-    lk.classList.toggle('hide', mode !== 'link');
-  });
   const body = { kind, name: ($('#skName').value || '').trim(), source: mode };
   if (mode === 'link') {
     body.url = ($('#skUrl').value || '').trim();

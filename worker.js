@@ -2150,9 +2150,11 @@ async function handleApi(request, env, c, path, me) {
     await rateLimit(env, `sadmin:${hashIp(ip)}`, 3600).catch(() => {});
     need(pass === c.sadminPass, '后台密码错误', 401, 'bad_password');
     const token = uid() + uid().replace(/-/g, '');
-    await env.KV.put(`sadmin:${token}`, JSON.stringify({ exp: now() + 86400, ip: hashIp(ip) }), { expirationTtl: 86400 });
+    // 后台会话有效期：7 天（KV TTL 与 Cookie Max-Age 保持一致）
+    const ttl = 7 * 86400;
+    await env.KV.put(`sadmin:${token}`, JSON.stringify({ exp: now() + ttl, ip: hashIp(ip) }), { expirationTtl: ttl });
     return ok({ token }, {
-      'Set-Cookie': `bzm_sadmin=${encodeURIComponent(token)}; Path=/; Max-Age=86400; HttpOnly; Secure; SameSite=Lax`,
+      'Set-Cookie': `bzm_sadmin=${encodeURIComponent(token)}; Path=/; Max-Age=${ttl}; HttpOnly; Secure; SameSite=Lax`,
     });
   }
   if (path === '/api/sadmin/logout' && method === 'POST') {
