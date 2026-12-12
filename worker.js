@@ -326,11 +326,12 @@ const SETTINGS_DEFAULTS = {
   register_open:    '1',   // 注册开关
   front_open:       '1',   // 前端开关（关闭后展示维护页）
   ann_active:       '1',   // 公告是否启用
+  nodes:            '',      // 多节点配置（JSON 数组）；空 = 用内置 n1/n2
   cr_base:          'https://yun.135153.xyz',    // 节点二（Cloudreve）地址，如 https://pan.example.com
   cr_refresh:       'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoicmVmcmVzaCIsInN1YiI6InFQZVNPIiwiZXhwIjoxNzk4MjA4ODg3LCJuYmYiOjE3OTY5OTkyODcsInN0YXRlX2hhc2giOiJmWXhuK0lzeTNIa1JsMWxWZkZpcEQyUEc1SGFaVFAzWWVRb3MzeXQrcTQ0PSIsInJvb3RfdG9rZW5faWQiOiIxZTY3MWM2ZC1jYjUwLTRlNDQtOGY4NS04MDQ0ZGNkYWNmNjcifQ.nuBejPCtfrx2W6nMBImS4njGctZn0ejnr1dBg-wzHmM',    // 节点二 refresh_token（不回传前端，刷新后自动轮换落库）
   cr_dir:           '/', // 存储目录，根目录
 };
-const SECRET_KEYS = new Set(['cr_refresh']);   // 这些键不会回传给前端
+const SECRET_KEYS = new Set(['cr_refresh', 'nodes']);   // 含密钥的键不回传给前端
 async function getSettings(env) {
   const out = { ...SETTINGS_DEFAULTS };
   try {
@@ -865,66 +866,291 @@ function safeModFileUrl(c, u) {
 }
 
 /* ============================================================
-   存储节点层
-   节点一 n1 = Backblaze B2（默认 10GB）
-   节点二 n2 = Cloudreve v4（默认 1TB，通过 API 上传）
-   目标：统计真实占用、按阈值自动切换、支持删除回收
+   存储节点层（多节点）
+   节点定义存于 settings.nodes（JSON 数组），支持类型：
+     s3        —— 任意 S3 兼容对象存储（B2 / MinIO / R2 / 阿里云 OSS S3 兼容模式 / 腾讯云 COS …）
+     cloudreve —— Cloudreve v4 网盘
+   旧字段 cr_base/cr_refresh/cr_dir 与 B2_* 环境变量自动迁移为第 1、2 个节点，
+   后台「安全设置 → 存储节点」里可任意增删改、可调整顺序（顺序即上传优先级）。
    ============================================================ */
+const NODE_SWITCH_PCT = () => 98;           // 节点满阈值（%），硬上限
+// MB/GB 已在「用户配额」区定义，这里直接复用
 
-/* 统计各节点真实占用（从 mod_files 表汇总，不依赖外部 API） */
-/* 节点真实用量缓存（B2 列举较慢，缓存 5 分钟） */
-const nodeUsageCache = { at: 0, data: null };
+/* 容量格式化（用于连接测试提示） */
+function fmtCap(bytes){
+  bytes=Number(bytes||0);
+  if(bytes<1024) return bytes+' B';
+  const u=['KB','MB','GB','TB']; let i=-1;
+  do{ bytes/=1024; i++; }while(bytes>=1024 && i<u.length-1);
+  return (bytes>=100?bytes.toFixed(0):bytes.toFixed(1))+' '+u[i];
+}
 
-/* 统计各节点真实占用：DB 记账 + B2 桶内实际对象大小（取较大值） */
-async function nodeUsage(env, c, force = false) {
-  const out = {
-    n1: { key: 'n1', name: '节点一', used: 0, cap: c.node1CapBytes, online: !!(c.b2KeyId && c.b2AppKey && c.b2Bucket) },
-    n2: { key: 'n2', name: '节点二', used: 0, cap: c.node2CapBytes, online: !!(c.crBase && c.crRefresh) },
+/* 读取节点列表（已迁移）：settings.nodes > 环境变量(B2 作为 n1) > 旧 cr_* 字段(作为 n2) */
+async function listNodes(env, c) {
+  const s = await getSettings(env);
+  let list = [];
+  try { list = JSON.parse(s.nodes || '[]'); } catch { list = []; }
+  if (!Array.isArray(list)) list = [];
+  const out = [];
+  for (const raw of list) {
+    const n = normalizeNode(raw);
+    if (n) out.push(n);
+  }
+  // 迁移旧配置：settings.nodes 为空时，把 b2（环境变量）和 cr_*（旧字段）自动带出来
+  if (out.length === 0) {
+    if (c.b2KeyId && c.b2AppKey && c.b2Bucket) {
+      out.push(normalizeNode({
+        id: 'n1', name: '节点一', type: 's3', enabled: true,
+        endpoint: c.b2Endpoint, region: c.b2Region, bucket: c.b2Bucket,
+        keyId: c.b2KeyId, appKey: c.b2AppKey, publicBase: '', prefix: '',
+        capBytes: Number(c.node1CapBytes) || 10 * GB, capAuto: false, capError: '',
+        source: 'legacy-env',
+      }));
+    }
+    if (s.cr_base && s.cr_refresh) {
+      out.push(normalizeNode({
+        id: 'n2', name: '节点二', type: 'cloudreve', enabled: true,
+        crBase: s.cr_base, crRefresh: s.cr_refresh, crDir: s.cr_dir || '',
+        capBytes: Number(c.node2CapBytes) || 500 * GB, capAuto: false, capError: '',
+        source: 'legacy-cr',
+      }));
+    }
+  }
+  return out;
+}
+
+/* 规整/校验节点配置；非法节点返回 null */
+function normalizeNode(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const type = raw.type === 'cloudreve' ? 'cloudreve' : (raw.type === 's3' ? 's3' : null);
+  if (!type) return null;
+  const name = String(raw.name || (type === 's3' ? 'S3 节点' : 'Cloudreve 节点')).slice(0, 40);
+  const id = String(raw.id || uid()).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40);
+  const capBytes = Math.max(0, Number(raw.capBytes || 0) || 0);
+  const base = {
+    id: id || uid(), name, type,
+    enabled: raw.enabled !== false,
+    priority: Number(raw.priority) || 0,
+    capBytes,
+    capAuto: !!raw.capAuto,
+    capError: String(raw.capError || '').slice(0, 200),
+    source: raw.source || 'manual',
+    createdAt: Number(raw.createdAt) || now(),
   };
+  if (type === 's3') {
+    return Object.assign(base, {
+      endpoint: String(raw.endpoint || '').replace(/\/+$/, ''),
+      region: String(raw.region || 'auto'),
+      bucket: String(raw.bucket || ''),
+      keyId: String(raw.keyId || ''),
+      appKey: String(raw.appKey || ''),
+      publicBase: String(raw.publicBase || '').replace(/\/+$/, ''),   // 形如 https://cdn.example.com/mods
+      prefix: String(raw.prefix || '').replace(/^\/+|\/+$/g, ''),    // 对象前缀，如 mods
+    });
+  }
+  return Object.assign(base, {
+    crBase: String(raw.crBase || '').replace(/\/+$/, ''),
+    crRefresh: String(raw.crRefresh || ''),
+    crDir: String(raw.crDir || '').replace(/\/+$/, ''),
+    crPolicyId: String(raw.crPolicyId || ''),   // 可选：指定存储策略（留空=默认策略）
+  });
+}
+
+/* 供后台展示用：去掉密钥字段 */
+function publicNode(n) {
+  const p = { ...n };
+  if (p.appKey) p.appKeySet = true;
+  delete p.appKey;
+  if (p.crRefresh) p.crRefreshSet = true;
+  delete p.crRefresh;
+  return p;
+}
+
+/* 通用 S3 SigV4（与 b2 相同实现，参数化） */
+function s3DeriveRegion(endpoint) {
+  try {
+    const host = new URL(endpoint).hostname.toLowerCase();
+    const m = host.match(/^s3[.-]([a-z0-9-]+)\.backblazeb2\.com$/);
+    if (m) return m[1];
+    const parts = host.split('.');
+    if (parts.length >= 2) return parts[1];
+  } catch {}
+  return 'auto';
+}
+async function s3SignedRequest(node, method, key, extraHeaders = {}, payload = null, query = '') {
+  const region = node.region || s3DeriveRegion(node.endpoint);
+  const host = node.bucket ? `${node.bucket}.${new URL(node.endpoint).hostname}` : new URL(node.endpoint).hostname;
+  const canonicalUri = key ? '/' + key.split('/').map(awsEncode).join('/') : '/';
+  const iso = new Date().toISOString();
+  const amzDate = iso.replace(/[:-]|\.\d{3}/g, '');
+  const dateStamp = amzDate.slice(0, 8);
+  const hash = payload ? await sha256Hex(payload) : await sha256Hex(new Uint8Array(0));
+  const headers = { host, 'x-amz-content-sha256': hash, 'x-amz-date': amzDate, ...extraHeaders };
+  const signedNames = Object.keys(headers).sort();
+  const canonicalHeaders = signedNames.map(n => `${n}:${String(headers[n]).trim()}\n`).join('');
+  const signedHeaders = signedNames.join(';');
+  const canonicalRequest = [method, canonicalUri, query, canonicalHeaders, signedHeaders, hash].join('\n');
+  const scope = `${dateStamp}/${region}/s3/aws4_request`;
+  const stringToSign = ['AWS4-HMAC-SHA256', amzDate, scope,
+    await sha256Hex(new TextEncoder().encode(canonicalRequest))].join('\n');
+  const kDate = await hmac(new TextEncoder().encode('AWS4' + node.appKey), dateStamp);
+  const kRegion = await hmac(kDate, region);
+  const kService = await hmac(kRegion, 's3');
+  const kSigning = await hmac(kService, 'aws4_request');
+  const signature = toHex(await hmac(kSigning, stringToSign));
+  const authorization = `AWS4-HMAC-SHA256 Credential=${node.keyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
+  return {
+    url: `https://${host}${canonicalUri}${query ? '?' + query : ''}`,
+    headers: { ...headers, Authorization: authorization },
+  };
+}
+async function s3Put(env, c, node, key, body, contentType) {
+  if (!node.keyId || !node.appKey || !node.bucket) throw new ApiError('S3 节点未配置完整（KeyID / AppKey / Bucket）', 503, 'node_unconfigured');
+  const { url, headers } = await s3SignedRequest(node, 'PUT', key, { 'content-type': contentType }, body);
+  const res = await fetch(url, { method: 'PUT', headers, body });
+  if (!res.ok) {
+    const t = (await res.text()).slice(0, 200);
+    console.error('[bzm] s3 put failed', node.id, res.status, t);
+    throw new ApiError(`${node.name} 上传失败（HTTP ${res.status}）`, 502, 'upload_failed');
+  }
+  // 返回可访问地址：publicBase 优先，否则直连（多数 S3 兼容需走代理或公开桶 URL）
+  return node.publicBase ? `${node.publicBase}/${key}` : `${url.split('?')[0]}`;
+}
+async function s3List(env, c, node, prefix = '', maxKeys = 2000) {
+  if (!node.keyId || !node.appKey || !node.bucket) return [];
+  const out = [];
+  let token = '';
+  for (let page = 0; page < 20 && out.length < maxKeys; page++) {
+    const qs = new URLSearchParams();
+    if (token) qs.set('continuation-token', token);
+    qs.set('list-type', '2');
+    qs.set('max-keys', '1000');
+    if (prefix) qs.set('prefix', prefix);
+    // SigV4 要求 query 参数按参数名升序排列
+    const query = [...qs.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([k, v]) => `${awsEncode(k)}=${awsEncode(v)}`).join('&');
+    const { url, headers } = await s3SignedRequest(node, 'GET', '', {}, null, query);
+    const res = await fetch(url, { method: 'GET', headers });
+    if (!res.ok) {
+      const body = (await res.text().catch(() => '')).slice(0, 200);
+      const code = (body.match(/<Code>([^<]*)<\/Code>/) || [])[1] || '';
+      throw new ApiError(`读取失败：HTTP ${res.status}${code ? '（' + code + '）' : ''}`, 502, 's3_list_failed');
+    }
+    const xml = await res.text();
+    for (const m of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
+      const blk = m[1];
+      const k = (blk.match(/<Key>([\s\S]*?)<\/Key>/) || [])[1];
+      const s = Number((blk.match(/<Size>(\d+)<\/Size>/) || [])[1] || 0);
+      if (k) out.push({ key: decodeXml(k), size: s });
+    }
+    token = (xml.match(/<NextContinuationToken>([\s\S]*?)<\/NextContinuationToken>/) || [])[1] || '';
+    if (!token || /<IsTruncated>false<\/IsTruncated>/.test(xml)) break;
+  }
+  return out.slice(0, maxKeys);
+}
+/* 自动探测 S3 桶容量：优先 B2 专有头，其次按 1 TB 兜底（提示用户手填） */
+async function s3ProbeCap(node) {
+  const cap = Number(node.capBytes || 0);
+  if (cap > 0) return { cap, source: 'manual' };
+  // B2: ListBuckets / GetBucketInfo 需要桶名；直接尝试 HEAD/GET ?x-b2-bucket-info
+  try {
+    const { url, headers } = await s3SignedRequest(node, 'GET', '', { 'x-amz-content-sha256': await sha256Hex(new Uint8Array(0)) }, null, 'x-b2-bucket-info=1');
+    const res = await fetch(url, { method: 'GET', headers });
+    if (res.ok) {
+      const j = await res.json().catch(() => null);
+      const cap = Number(j?.bucketInfo?.options?.storageClasses?.[0]?.capacity || j?.bucketInfo?.capacity || 0);
+      if (cap > 0) return { cap, source: 'b2-api' };
+    }
+  } catch { /* 非 B2 或无权限，忽略 */ }
+  return { cap: 0, source: 'unknown' };
+}
+
+/* ---- Cloudreve：容量走 /api/v4/storage/policies（能拿到就拿，拿不到就留空让用户手填） ---- */
+async function crProbeCap(env, cr) {
+  try {
+    const token = await crRefresh(env, { crBase: cr.crBase, crRefresh: cr.crRefresh, crDir: cr.crDir, crPolicyId: cr.crPolicyId });
+    const res = await fetch(cr.crBase + '/api/v4/storage/policies', {
+      headers: { 'Authorization': 'Bearer ' + token, 'Accept': 'application/json' },
+    });
+    if (!res.ok) return { cap: 0, source: 'unknown' };
+    const j = await res.json().catch(() => null);
+    const list = j?.data?.policies || j?.data?.items || j?.policies || [];
+    let total = 0;
+    for (const p of list) {
+      const cap = Number(p?.max_storage || p?.maxStorage || p?.total_size || 0);
+      if (cap > 0) total += cap;
+    }
+    return total > 0 ? { cap: total, source: 'cr-api' } : { cap: 0, source: 'unknown' };
+  } catch { return { cap: 0, source: 'unknown' }; }
+}
+
+/* ---- 节点 usage：从 DB 记账 + 线上实测取较大值（缓存 5 分钟） ---- */
+const nodeUsageCache = { at: 0, data: null };
+async function nodeUsage(env, c, force = false) {
+  const nodes = await listNodes(env, c);
+  const out = {};
+  for (const n of nodes) {
+    out[n.id] = {
+      key: n.id, name: n.name, type: n.type,
+      used: 0,
+      cap: n.capBytes || 0,
+      online: n.enabled && (n.type === 's3' ? !!(n.keyId && n.appKey && n.bucket) : !!(n.crBase && n.crRefresh)),
+      enabled: n.enabled,
+    };
+  }
   // DB 记账（本站自己上传的）
   try {
     const r = await env.DB.prepare(
       `SELECT node, COALESCE(SUM(size),0) AS used, COUNT(*) AS n FROM mod_files GROUP BY node`).all();
     for (const row of (r.results || [])) {
-      if (out[row.node]) out[row.node].used = Number(row.used || 0);
+      const id = String(row.node || '');
+      if (out[id]) out[id].used = Number(row.used || 0);
     }
   } catch { /* 表还没建时忽略 */ }
 
   const fresh = force || !nodeUsageCache.data || now() - nodeUsageCache.at > 300;
-  if (fresh && out.n1.online) {
-    try {
-      const objs = await b2List(c, '', 2000);
-      const real = objs.reduce((s, o) => s + (o.size || 0), 0);
-      if (real > out.n1.used) out.n1.used = real;
-    } catch (e) { console.error('[bzm] b2 usage failed', String(e).slice(0, 100)); }
+  if (fresh) {
+    for (const n of nodes) {
+      if (!out[n.id].online) continue;
+      try {
+        let real = 0;
+        if (n.type === 's3') {
+          const objs = await s3List(env, c, n, n.prefix || '', 2000);
+          real = objs.reduce((s, o) => s + (o.size || 0), 0);
+        } else {
+          const list = await crListFiles(env, { crBase: n.crBase, crRefresh: n.crRefresh, crDir: n.crDir }, n.crDir || '');
+          real = list.reduce((s, o) => s + (o.size || 0), 0);
+        }
+        if (real > out[n.id].used) out[n.id].used = real;
+      } catch (e) {
+        console.error('[bzm] node usage failed', n.id, String(e).slice(0, 100));
+        out[n.id].online = false;
+        out[n.id].error = String(e?.message || e).slice(0, 120);
+      }
+    }
+    nodeUsageCache.at = now();
   }
-  if (fresh && out.n2.online) {
-    try {
-      const objs = await crListFiles(env, c, c.crDir || '');
-      const real = objs.reduce((s, o) => s + (o.size || 0), 0);
-      if (real > out.n2.used) out.n2.used = real;
-    } catch (e) { console.error('[bzm] cr usage failed', String(e).slice(0, 100)); }
-  }
-  if (fresh) nodeUsageCache.at = now();
-
   for (const k of Object.keys(out)) {
     const n = out[k];
     n.pct = n.cap > 0 ? Math.min(100, (n.used / n.cap) * 100) : 0;
-    n.full = n.pct >= c.nodeSwitchPct;
-    n.remaining = Math.max(0, n.cap - n.used);
+    n.full = n.pct >= NODE_SWITCH_PCT();
+    n.remaining = n.cap > 0 ? Math.max(0, n.cap - n.used) : Infinity;
   }
   return out;
 }
 
-/* 选择可用上传节点：prefer 指定优先，否则 n1→n2 自动；都不可用返回 null */
+/* 选择可用上传节点：prefer 指定优先；按 priority 升序（越小越优先），同级按数组顺序 */
 async function pickUploadNode(env, c, needBytes = 0, prefer = '') {
+  const nodes = (await listNodes(env, c)).filter(n => n.enabled);
   const usage = await nodeUsage(env, c);
-  const order = prefer === 'n2' ? ['n2', 'n1'] : prefer === 'n1' ? ['n1', 'n2'] : ['n1', 'n2'];
-  for (const k of order) {
-    const n = usage[k];
-    if (!n.online || n.full) continue;
-    if (needBytes > 0 && n.remaining < needBytes) continue;   // 放不下就换下一个
-    return { node: k, usage };
+  const sorted = [...nodes].sort((a, b) => (a.priority || 0) - (b.priority || 0));
+  const ordered = prefer
+    ? [...sorted.filter(n => n.id === prefer), ...sorted.filter(n => n.id !== prefer)]
+    : sorted;
+  for (const n of ordered) {
+    const u = usage[n.id];
+    if (!u || !u.online || u.full) continue;
+    if (needBytes > 0 && u.cap > 0 && u.remaining < needBytes) continue;   // 放不下就换下一个
+    return { node: n, usage };
   }
   return { node: null, usage };
 }
@@ -1053,48 +1279,29 @@ async function crUpload(env, c, key, buf, name) {
 }
 
 /* 删除某节点上的文件（取消发布 / 删除模组时回收空间） */
-async function nodeDelete(env, c, node, key, url) {
+async function nodeDelete(env, c, nodeId, key, url) {
   if (!key) return false;
+  const nodes = await listNodes(env, c);
+  const node = nodes.find(n => n.id === nodeId);
   try {
-    if (node === 'n2' && c.crBase) {
-      const token = await crLogin(env, c);
-      const path = key.startsWith('/') ? key : ((c.crDir||'').replace(/\/$/,'') + '/' + key);
-      await fetch(c.crBase + '/api/v4/file/delete', {
+    if (!node) return false;
+    if (node.type === 'cloudreve') {
+      const token = await crLogin(env, { crBase: node.crBase, crRefresh: node.crRefresh, crDir: node.crDir });
+      const path = key.startsWith('/') ? key : ((node.crDir || '').replace(/\/$/, '') + '/' + key);
+      await fetch(node.crBase + '/api/v4/file/delete', {
         method: 'DELETE',
         headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' },
         body: JSON.stringify({ items: [path] }),
       });
       return true;
     }
-    if (c.b2KeyId && c.b2AppKey && c.b2Bucket) {
-      const region = c.b2Region || deriveRegion(c.b2Endpoint);
-      const host = `${c.b2Bucket}.${c.b2Endpoint}`;
-      const canonicalUri = '/' + key.split('/').map(awsEncode).join('/');
-      const iso = new Date().toISOString();
-      const amzDate = iso.replace(/[:-]|\.\d{3}/g, '');
-      const dateStamp = amzDate.slice(0, 8);
-      const emptyHash = await sha256Hex(new Uint8Array(0));
-      const headers = { host, 'x-amz-content-sha256': emptyHash, 'x-amz-date': amzDate };
-      const signedNames = Object.keys(headers).sort();
-      const canonicalHeaders = signedNames.map(n => `${n}:${String(headers[n]).trim()}\n`).join('');
-      const signedHeaders = signedNames.join(';');
-      const canonicalRequest = ['DELETE', canonicalUri, '', canonicalHeaders, signedHeaders, emptyHash].join('\n');
-      const scope = `${dateStamp}/${region}/s3/aws4_request`;
-      const stringToSign = ['AWS4-HMAC-SHA256', amzDate, scope,
-        await sha256Hex(new TextEncoder().encode(canonicalRequest))].join('\n');
-      const kDate = await hmac(new TextEncoder().encode('AWS4' + c.b2AppKey), dateStamp);
-      const kRegion = await hmac(kDate, region);
-      const kService = await hmac(kRegion, 's3');
-      const kSigning = await hmac(kService, 'aws4_request');
-      const signature = toHex(await hmac(kSigning, stringToSign));
-      const authorization = `AWS4-HMAC-SHA256 Credential=${c.b2KeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
-      const res = await fetch(`https://${host}${canonicalUri}`, {
-        method: 'DELETE', headers: { ...headers, Authorization: authorization },
-      });
-      return res.ok || res.status === 404;
-    }
+    // S3 兼容：SigV4 DELETE
+    const objKey = node.prefix ? key.replace(new RegExp('^' + node.prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '/'), '') : key;
+    const { url: durl, headers } = await s3SignedRequest(node, 'DELETE', objKey);
+    const res = await fetch(durl, { method: 'DELETE', headers });
+    return res.ok || res.status === 404;
   } catch (e) {
-    console.error('[bzm] node delete failed', node, key, String(e).slice(0, 120));
+    console.error('[bzm] node delete failed', nodeId, key, String(e).slice(0, 120));
   }
   return false;
 }
@@ -1103,27 +1310,28 @@ async function nodeDelete(env, c, node, key, url) {
 async function nodePut(env, c, userId, keyBase, buf, contentType, fileName, prefer = '') {
   const pick = await pickUploadNode(env, c, buf.byteLength, prefer);
   if (!pick.node) {
-    const u = pick.usage;
-    const n1 = Math.round(u.n1.pct), n2 = Math.round(u.n2.pct);
-    throw new ApiError(`节点空间不足，请联系管理员（节点一 ${n1}% · 节点二 ${n2}%）`, 507, 'no_space');
+    const list = Object.values(pick.usage || {}).slice(0, 3).map(u => `${u.name} ${u.pct == null ? '?' : Math.round(u.pct) + '%'}`).join(' · ');
+    throw new ApiError(`节点空间不足，请联系管理员（${list}）`, 507, 'no_space');
   }
+  const node = pick.node;                       // 现在是完整节点对象
+  const key = node.type === 's3' && node.prefix ? `${node.prefix}/${keyBase}` : keyBase;
   let url = '';
-  if (pick.node === 'n1') {
-    url = await b2Put(env, c, keyBase, buf, contentType);
+  if (node.type === 's3') {
+    url = await s3Put(env, c, node, key, buf, contentType);
   } else {
-    url = await crUpload(env, c, keyBase, buf, fileName || keyBase.split('/').pop());
+    url = await crUpload(env, { crBase: node.crBase, crRefresh: node.crRefresh, crDir: node.crDir, crPolicyId: node.crPolicyId }, keyBase, buf, fileName || keyBase.split('/').pop());
   }
   // 记账
   const fid = uid();
   try {
     await env.DB.prepare(`INSERT INTO mod_files (id,user_id,key,node,size,name,published,created_at)
-      VALUES (?,?,?,?,?,?,0,?)`).bind(fid, userId, keyBase, pick.node, buf.byteLength, normLine(fileName || '', 120), now()).run();
+      VALUES (?,?,?,?,?,?,0,?)`).bind(fid, userId, keyBase, node.id, buf.byteLength, normLine(fileName || '', 120), now()).run();
   } catch (e) { console.error('[bzm] mod_files insert failed', String(e).slice(0, 120)); }
-  return { url, key: keyBase, node: pick.node, fileId: fid, size: buf.byteLength, usage: pick.usage };
+  return { url, key, node: node.id, fileId: fid, size: buf.byteLength, usage: pick.usage };
 }
 
 /* ---------------- 用户配额（积分换算可用空间） ---------------- */
-const MB = 1024 * 1024;
+const MB = 1024 * 1024, GB = 1024 * 1024 * 1024;   // 多节点层也会用到
 /* 用户可用空间 = 基础额度 + 积分 × (每积分可换 MB) */
 function quotaOf(c, points) {
   const base = c.baseQuotaMB * MB;
@@ -2108,11 +2316,15 @@ async function handleApi(request, env, c, path, me) {
     const usage = await nodeUsage(env, c);
     const pick = await pickUploadNode(env, c, 0);
     return ok({
-      nodes: ['n1', 'n2'].map(k => ({
-        key: k, name: usage[k].name, pct: Math.round(usage[k].pct * 10) / 10,
-        online: usage[k].online, full: usage[k].full,
+      nodes: Object.values(usage).map(n => ({
+        key: n.key, id: n.key, name: n.name, type: n.type,
+        pct: Math.round(n.pct * 10) / 10,
+        used: n.used, cap: n.cap,
+        online: n.online, full: n.full, enabled: n.enabled,
+        capKnown: n.cap > 0,
+        error: n.error || '',
       })),
-      active: pick.node,
+      active: pick.node ? pick.node.id : null,
     });
   }
 
@@ -2197,11 +2409,13 @@ async function handleApi(request, env, c, path, me) {
         posts: postCount, mods: modCount, totalContent: postCount + modCount,
         users: userCount, dbBytes, dbPages, visitTotal, visitToday,
         build: BUILD_TAG,
-        nodes: ['n1', 'n2'].map(k => ({
-          key: k, name: nodes[k].name,
-          pct: Math.round(nodes[k].pct * 10) / 10,
-          used: nodes[k].used, cap: nodes[k].cap,
-          online: nodes[k].online, full: nodes[k].full,
+        nodes: Object.values(nodes).map(n => ({
+          key: n.key, id: n.key, name: n.name, type: n.type,
+          pct: Math.round(n.pct * 10) / 10,
+          used: n.used, cap: n.cap,
+          online: n.online, full: n.full, enabled: n.enabled,
+          capKnown: n.cap > 0,
+          error: n.error || '',
         })),
       });
     }
@@ -2390,11 +2604,12 @@ async function handleApi(request, env, c, path, me) {
       throw new ApiError('未知操作', 400);
     }
 
-    /* ---- 安全设置 / 节点二配置 ---- */
+    /* ---- 安全设置 ---- */
     if (path === '/api/sadmin/settings' && method === 'GET') {
       const s2 = await getSettings(env);
       const settings = { ...s2 };
       delete settings.cr_refresh;
+      delete settings.nodes;                     // nodes 走独立接口，不在这里回传
       settings.cr_refresh_set = !!s2.cr_refresh;
       settings.cr_configured = !!(s2.cr_base && s2.cr_refresh);
       return ok({ settings });
@@ -2405,38 +2620,136 @@ async function handleApi(request, env, c, path, me) {
       for (const k of allow) {
         if (k in d) await setSetting(env, k, d[k] ? '1' : '0');
       }
-      // ---- 节点二 Cloudreve：后台直接配置 ----
-      if ('cr_base' in d) {
-        let base = normLine(d.cr_base || '', 300);
-        if (base && !/^https?:\/\//i.test(base)) base = 'https://' + base;
-        base = base.replace(/\/+$/, '');
-        if (base && !/^https?:\/\/[^\s/]+/i.test(base)) throw new ApiError('节点二地址格式不正确', 400);
-        await setSetting(env, 'cr_base', base);
-        crState.token = null; crState.exp = 0;   // 配置变了就丢弃旧 token
-      }
-      if ('cr_refresh' in d && d.cr_refresh !== null && d.cr_refresh !== undefined && String(d.cr_refresh).trim() !== '') {
-        await setSetting(env, 'cr_refresh', String(d.cr_refresh).trim());
-        crState.token = null; crState.exp = 0;
-      } else if (d.cr_refresh === null) {
-        await setSetting(env, 'cr_refresh', ''); crState.token = null; crState.exp = 0;
-      }
-      if ('cr_dir' in d) {
-        let dir = normLine(d.cr_dir || '', 200);
-        dir = dir.replace(/\/+$/, '');              // 根目录就是 ''
-        if (dir && !dir.startsWith('/')) dir = '/' + dir;
-        await setSetting(env, 'cr_dir', dir);
-      }
       const s2 = await getSettings(env);
       const settings = { ...s2 };
       delete settings.cr_refresh;
+      delete settings.nodes;
       settings.cr_refresh_set = !!s2.cr_refresh;
       settings.cr_configured = !!(s2.cr_base && s2.cr_refresh);
       return ok({ settings });
     }
+
+    /* ============================================================
+       多节点管理
+       GET  /api/sadmin/nodes              列出节点（含用量）
+       POST /api/sadmin/nodes              保存整个节点数组
+       POST /api/sadmin/nodes/test         测试单个节点连接 + 自动探测容量
+       POST /api/sadmin/nodes/probe        自动获取空间（可指定 id）
+       ============================================================ */
+    if (path === '/api/sadmin/nodes' && method === 'GET') {
+      const nodes = await listNodes(env, c);
+      const usage = await nodeUsage(env, c, true);
+      const items = nodes.map(n => {
+        const u = usage[n.id] || { used: 0, pct: 0, online: false, full: false };
+        return Object.assign(publicNode(n), {
+          used: u.used, pct: Math.round((u.pct || 0) * 10) / 10,
+          online: u.online, full: u.full,
+          remaining: u.cap > 0 ? Math.max(0, u.cap - u.used) : null,
+          capKnown: n.capBytes > 0,
+          error: u.error || n.capError || '',
+        });
+      });
+      return ok({ items });
+    }
+    if (path === '/api/sadmin/nodes' && method === 'POST') {
+      const d = await readBody();
+      const incoming = Array.isArray(d.nodes) ? d.nodes : [];
+      need(incoming.length <= 20, '节点数量不能超过 20 个', 400);
+      const saved = [];
+      for (const raw of incoming) {
+        const n = normalizeNode(raw);
+        if (!n) continue;
+        // 密钥留空表示"不修改已保存的值"
+        const prev = (await listNodes(env, c)).find(x => x.id === n.id);
+        if (prev) {
+          if (!n.appKey && prev.type === 's3') n.appKey = prev.appKey;
+          if (!n.crRefresh && prev.type === 'cloudreve') n.crRefresh = prev.crRefresh;
+        }
+        // 容量单位：前端传 MB，存储用字节
+        if (d.capUnit === 'MB' && raw.capMB != null) n.capBytes = Math.round(Number(raw.capMB || 0) * MB);
+        saved.push(n);
+      }
+      await setSetting(env, 'nodes', JSON.stringify(saved));
+      crState.token = null; crState.exp = 0;
+      nodeUsageCache.at = 0; nodeUsageCache.data = null;
+      return ok({ items: saved.map(publicNode), count: saved.length });
+    }
+    /* 测试节点连接 + 自动探测容量 */
+    if (path === '/api/sadmin/nodes/test' && method === 'POST') {
+      const d = await readBody();
+      const n = normalizeNode(d.node || d);
+      need(n, '节点配置不合法', 400);
+      const list = await listNodes(env, c);
+      const prev = list.find(x => x.id === n.id);
+      if (prev) {
+        if (!n.appKey && n.type === 's3') n.appKey = prev.appKey;
+        if (!n.crRefresh && n.type === 'cloudreve') n.crRefresh = prev.crRefresh;
+      }
+      let message = '';
+      let capBytes = n.capBytes || 0;
+      let capSource = 'manual';
+      try {
+        if (n.type === 's3') {
+          need(n.endpoint && n.bucket && n.keyId && n.appKey, 'S3 节点需要填写 Endpoint / Bucket / KeyID / AppKey', 400);
+          const objs = await s3List(env, c, n, n.prefix || '', 20);
+          message = `连接成功，可读取对象（抽样 ${objs.length} 个）`;
+          const probe = await s3ProbeCap(n);
+          capBytes = probe.cap; capSource = probe.source;
+          if (capBytes <= 0) {
+            message += '；未探测到总容量，请手动填写空间大小';
+          } else {
+            message += `；已自动获取空间 ${fmtCap(capBytes)}`;
+          }
+        } else {
+          need(n.crBase && n.crRefresh, 'Cloudreve 节点需要填写地址和 Refresh Token', 400);
+          crState.token = null; crState.exp = 0;
+          const token = await crRefresh(env, { crBase: n.crBase, crRefresh: n.crRefresh, crDir: n.crDir, crPolicyId: n.crPolicyId });
+          message = '连接成功，refresh token 有效';
+          const probe = await crProbeCap(env, n);
+          capBytes = probe.cap; capSource = probe.source;
+          if (capBytes <= 0) message += '；未探测到总容量，请手动填写空间大小';
+          else message += `；已自动获取空间 ${fmtCap(capBytes)}`;
+        }
+      } catch (e) {
+        throw new ApiError('连接失败：' + String(e?.message || e).slice(0, 160), 502, 'node_test_failed');
+      }
+      return ok({ ok2: true, message, capBytes, capSource, needManualCap: capBytes <= 0 });
+    }
+    /* 仅自动获取空间（不测连接） */
+    if (path === '/api/sadmin/nodes/probe' && method === 'POST') {
+      const d = await readBody();
+      const list = await listNodes(env, c);
+      let n = d.id ? list.find(x => x.id === d.id) : null;
+      if (!n && d.node) n = normalizeNode(d.node);
+      need(n, '找不到该节点', 404);
+      let capBytes = 0, capSource = 'unknown';
+      if (n.type === 's3') {
+        const p = await s3ProbeCap(n);
+        capBytes = p.cap; capSource = p.source;
+      } else {
+        const p = await crProbeCap(env, n);
+        capBytes = p.cap; capSource = p.source;
+      }
+      if (capBytes > 0) {
+        // 写回节点配置
+        const raw = list.map(x => x.id === n.id ? Object.assign({}, x, { capBytes, capAuto: true, capError: '' }) : x);
+        await setSetting(env, 'nodes', JSON.stringify(raw));
+        nodeUsageCache.at = 0; nodeUsageCache.data = null;
+        return ok({ capBytes, capSource, message: `已自动获取空间：${fmtCap(capBytes)}` });
+      }
+      // 探测失败：记录原因，提示手动设置
+      const reason = n.type === 's3'
+        ? '标准 S3 协议不提供总容量查询接口，请手动填写空间大小'
+        : 'Cloudreve 未返回可用容量（可能未开通存储策略），请手动填写空间大小';
+      const raw = list.map(x => x.id === n.id ? Object.assign({}, x, { capAuto: false, capError: reason }) : x);
+      try { await setSetting(env, 'nodes', JSON.stringify(raw)); } catch {}
+      return ok({ capBytes: 0, capSource: 'unknown', needManualCap: true, message: reason });
+    }
+
     /* ---- 节点文件列表（分类：图片 / 模组 / 皮肤 / 披风 / 其他） ---- */
     if (path === '/api/sadmin/nodefiles' && method === 'GET') {
       const url = new URL(request.url);
-      const node = (url.searchParams.get('node') || 'n1').toLowerCase();
+      const node = (url.searchParams.get('node') || '').toLowerCase();
       const cat = url.searchParams.get('cat') || 'all';
       const want = (k) => cat === 'all' || k === cat;
       const classify = (name) => {
@@ -2452,31 +2765,32 @@ async function handleApi(request, env, c, path, me) {
       };
       let items = [];
       let nodeError = '';
-      if (node === 'n1') {
-        if (!c.b2KeyId) throw new ApiError('节点一未配置', 503, 'node1_unconfigured');
-        try {
-          const objs = await b2List(c, '', 2000);
-          items = objs.map(o => ({ name: o.key, size: o.size, kind: classify(o.key), node: 'n1' }));
-        } catch (e) {
-          // 列举失败不吞掉：把原因带回前端，但页面结构仍然正常渲染
-          nodeError = (e && e.message) ? String(e.message) : '节点一读取失败';
+      const nodes = await listNodes(env, c);
+      const target = node ? nodes.find(n => n.id === node) : nodes[0];
+      if (!target) {
+        // 没有任何节点：返回空列表 + 明确提示，页面仍可正常渲染
+        return ok({ items: [], total: 0, count: {}, node: node || '', nodeError: '尚未配置任何存储节点，请到「安全设置 → 存储节点」添加' });
+      }
+      try {
+        if (target.type === 's3') {
+          need(target.keyId && target.appKey && target.bucket, `${target.name} 未配置完整（KeyID / AppKey / Bucket）`, 503, 'node_unconfigured');
+          const objs = await s3List(env, c, target, target.prefix || '', 2000);
+          items = objs.map(o => ({ name: o.key, size: o.size, kind: classify(o.key), node: target.id }));
+        } else {
+          need(target.crBase && target.crRefresh, `${target.name} 未配置完整（地址 / Refresh Token）`, 503, 'node_unconfigured');
+          const list = await crListFiles(env, { crBase: target.crBase, crRefresh: target.crRefresh, crDir: target.crDir }, target.crDir || '');
+          items = list.map(f => ({ name: f.name, size: f.size, kind: classify((target.crDir || '') + '/' + f.name), node: target.id, url: f.url }));
         }
-      } else {
-        const cr = await getCloudreve(env);
-        if (!cr.base || !cr.refresh) throw new ApiError('节点二未配置', 503, 'node2_unconfigured');
-        try {
-          const list = await crListFiles(env, c, cr.dir || '');
-          items = list.map(f => ({ name: f.name, size: f.size, kind: classify((cr.dir || '') + '/' + f.name), node: 'n2', url: f.url }));
-        } catch (e) {
-          nodeError = (e && e.message) ? String(e.message) : '节点二读取失败';
-        }
+      } catch (e) {
+        // 列举失败不吞掉：把原因带回前端，但页面结构仍然正常渲染
+        nodeError = (e && e.message) ? String(e.message) : `${target.name} 读取失败`;
       }
       // 按分类过滤 + 汇总
       const filtered = items.filter(i => want(i.kind));
       const total = filtered.reduce((a, b) => a + (b.size || 0), 0);
       const count = {};
       for (const i of items) count[i.kind] = (count[i.kind] || 0) + 1;
-      return ok({ items: filtered, total, count, node, nodeError });
+      return ok({ items: filtered, total, count, node: target.id, nodeError });
     }
 
     /* 测试节点二连通性：用 refresh token 换一次真实 access token，并再次落库轮换后的 token */
@@ -2565,18 +2879,24 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/$/, '') || '/';
 
+    // 请求 host：优先 CDN 透传的 X-Forwarded-Host（CDN 回源时常改写 Host）
+    const reqHost = (request.headers.get('X-Forwarded-Host') || url.hostname || '').split(',')[0].trim().toLowerCase();
     if (c.hostCheck) {
-      const host = (url.hostname || '').toLowerCase();
-      const isLocal = host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host.endsWith('.localhost');
-      if (!isLocal && !c.allowedHosts.includes(host)) {
-        return fail(`域名未授权：${escapeHtml(url.hostname)}`, 403, 'host_not_allowed');
+      const isLocal = reqHost === 'localhost' || reqHost === '127.0.0.1' || reqHost === '[::1]' || reqHost.endsWith('.localhost');
+      if (!isLocal && !c.allowedHosts.includes(reqHost)) {
+        return fail(`域名未授权：${escapeHtml(reqHost)}`, 403, 'host_not_allowed');
       }
     }
     if (['POST', 'PUT', 'DELETE', 'PATCH'].includes(request.method)) {
       const origin = request.headers.get('Origin');
+      // CSRF 校验：浏览器的 Origin 必须落在白名单域名里（而不是与 Worker 看到的 host 严格相等）。
+      // 这样无论走主域名还是 CDN 域名、无论 CDN 是否改写回源 Host，都一致放行；站外来源依旧拒绝。
       if (origin && origin !== 'null') {
         try {
-          if (new URL(origin).origin !== url.origin) return fail('跨站请求被拒绝', 403, 'csrf');
+          const oh = new URL(origin).hostname.toLowerCase();
+          const allowed = c.allowedHosts.includes(oh);
+          // Origin 与当前请求 host 不一致且不在白名单 → 拒绝
+          if (!allowed && oh !== reqHost) return fail('跨站请求被拒绝', 403, 'csrf');
         } catch { return fail('请求来源不合法', 403, 'csrf'); }
       }
     }

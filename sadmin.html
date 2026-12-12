@@ -66,10 +66,19 @@ a{color:var(--accent2);text-decoration:none}
 .stat .l{color:var(--muted);font-size:12.5px;margin-top:6px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
 .card h3{margin:0 0 12px;font-size:15px}
-table{width:100%;border-collapse:collapse;font-size:13px}
-th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
-th{color:var(--muted);font-weight:600;font-size:12px}
+/* 表格容器：允许横向滚动，避免溢出撑破布局 */
+.table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:0 -4px;padding:0 4px}
+table{width:100%;border-collapse:collapse;font-size:13px;min-width:640px}
+th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:middle;max-width:0}
+th{color:var(--muted);font-weight:600;font-size:12px;white-space:nowrap}
 tr:last-child td{border-bottom:0}
+/* 长文本一律截断 + 悬停 title 查看完整内容 */
+td.ellip, td.muted.ellip{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mono{word-break:break-all;overflow-wrap:anywhere}
+/* 表格单元格里的长文件名/用户名不再撑出表格 */
+td{overflow:hidden;text-overflow:ellipsis}
+td .cell-clip{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:260px}
+@media(max-width:720px){td .cell-clip{max-width:38vw}td.ellip{max-width:44vw}}
 .btn{display:inline-flex;align-items:center;gap:5px;padding:6px 12px;border-radius:8px;
   border:1px solid var(--line);background:var(--panel2);color:var(--text);font-size:12.5px;
   cursor:pointer;transition:.15s;white-space:nowrap}
@@ -97,6 +106,7 @@ tr:last-child td{border-bottom:0}
 .switch.on{background:linear-gradient(135deg,var(--accent),var(--accent2));border-color:transparent}
 .switch.on::after{left:22px;background:#fff}
 .row{display:flex;align-items:center;gap:12px}
+.row2{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin-bottom:10px}
 .row .grow{flex:1;min-width:0}
 .muted{color:var(--muted);font-size:12.5px}
 .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
@@ -265,9 +275,9 @@ async function renderUsers(){
     const d = await api('users?page='+userPage+'&q='+encodeURIComponent(userQ));
     const rows=(d.items||[]).map(u=>`
       <tr>
-        <td><b>${esc(u.displayName)}</b><div class="muted">@${esc(u.username)}</div></td>
-        <td class="muted">${esc(u.email)}</td>
-        <td class="mono">${esc(u.lastIp||'—')}</td>
+        <td><div class="cell-clip" title="${esc(u.displayName)} (@${esc(u.username)})"><b>${esc(u.displayName)}</b> <span class="muted">@${esc(u.username)}</span></div></td>
+        <td class="muted ellip" title="${esc(u.email)}">${esc(u.email)}</td>
+        <td class="mono ellip" title="${esc(u.lastIp||'—')}">${esc(u.lastIp||'—')}</td>
         <td>${u.role==='admin'?'<span class="badge adm">管理员</span>':'<span class="muted">用户</span>'}</td>
         <td>${u.status==='active'?'<span class="badge ok">正常</span>':'<span class="badge bad">封禁</span>'}</td>
         <td>${u.points}</td>
@@ -284,9 +294,9 @@ async function renderUsers(){
       <p class="page-sub">共 ${d.total||0} 位用户</p>
       <div class="toolbar"><input id="uq" placeholder="搜索邮箱 / 用户名…" value="${esc(userQ)}">
         <button class="btn pri" id="usearch">搜索</button></div>
-      <div class="card" style="padding:6px 12px"><table>
+      <div class="card" style="padding:6px 12px"><div class="table-wrap"><table>
         <thead><tr><th>用户</th><th>邮箱</th><th>IP</th><th>身份</th><th>状态</th><th>积分</th><th>操作</th></tr></thead>
-        <tbody>${rows||'<tr><td colspan="7" class="empty">暂无用户</td></tr>'}</tbody></table></div>
+        <tbody>${rows||'<tr><td colspan="7" class="empty">暂无用户</td></tr>'}</tbody></table></div></div>
       ${pager(d)}`;
     $('#usearch').onclick=()=>{ userQ=$('#uq').value.trim(); userPage=1; renderUsers(); };
     $('#uq').onkeydown=e=>{ if(e.key==='Enter'){ userQ=$('#uq').value.trim(); userPage=1; renderUsers(); } };
@@ -314,7 +324,7 @@ async function renderPosts(){
     const d = await api('posts?page='+postPage+'&q='+encodeURIComponent(postQ));
     const rows=(d.items||[]).map(p=>`
       <tr>
-        <td><b>${esc(p.title)}</b><div class="muted">@${esc(p.username||'')}</div></td>
+        <td><div class="cell-clip" title="${esc(p.title)} — @${esc(p.username||'')}"><b>${esc(p.title)}</b> <span class="muted">@${esc(p.username||'')}</span></div></td>
         <td>${p.views||0}</td><td>${p.likes||0}</td><td>${p.comment_count||0}</td>
         <td>${p.status==='normal'?'<span class="badge ok">正常</span>':'<span class="badge bad">'+esc(p.status)+'</span>'}</td>
         <td class="muted">${fmtTime(p.created_at)}</td>
@@ -330,9 +340,9 @@ async function renderPosts(){
       <p class="page-sub">共 ${d.total||0} 篇帖子</p>
       <div class="toolbar"><input id="pq" placeholder="搜索标题…" value="${esc(postQ)}">
         <button class="btn pri" id="psearch">搜索</button></div>
-      <div class="card" style="padding:6px 12px"><table>
+      <div class="card" style="padding:6px 12px"><div class="table-wrap"><table>
         <thead><tr><th>标题</th><th>浏览</th><th>点赞</th><th>评论</th><th>状态</th><th>时间</th><th>操作</th></tr></thead>
-        <tbody>${rows||'<tr><td colspan="7" class="empty">暂无帖子</td></tr>'}</tbody></table></div>
+        <tbody>${rows||'<tr><td colspan="7" class="empty">暂无帖子</td></tr>'}</tbody></table></div></div>
       ${pager(d)}`;
     $('#psearch').onclick=()=>{ postQ=$('#pq').value.trim(); postPage=1; renderPosts(); };
     $('#pq').onkeydown=e=>{ if(e.key==='Enter'){ postQ=$('#pq').value.trim(); postPage=1; renderPosts(); } };
@@ -371,21 +381,35 @@ async function editPost(id){
 }
 
 /* ---------- 节点文件 ---------- */
-let nfNode='n1', nfCat='all';
+let nfNode='', nfCat='all', nfNodeCache=[];
 const NF_TABS=[['all','全部'],['image','图片'],['mod','模组'],['skin','皮肤/披风'],['other','其他']];
 const NF_KIND = k => k==='image'?'图片':k==='mod'?'模组':k==='skin'?'皮肤/披风':'其他';
+const NF_TYPE = t => t==='s3'?'S3 兼容':'Cloudreve';
+/* 节点按钮：动态来自 /api/sadmin/nodes */
+function nfNodeButtons(){
+  if (!nfNodeCache.length) return '<span class="muted">尚未配置存储节点</span>';
+  return nfNodeCache.map(n=>{
+    const tag = n.type==='s3' ? 'S3' : 'CR';
+    const warn = n.online===false ? ' <span class="badge bad">离线</span>' : '';
+    const capTxt = n.capKnown ? ' · '+fmtBytes(n.cap) : ' · 容量未知';
+    return '<button class="btn '+(nfNode===n.id?'pri':'')+'" data-node="'+esc(n.id)+'" title="'+esc(n.name+' · '+NF_TYPE(n.type)+capTxt)+'">'
+      + esc(n.name)+' <span class="muted" style="font-size:11px">['+tag+']</span>'+warn+'</button>';
+  }).join('');
+}
+function nfCatButtons(){
+  return NF_TABS.map(t=>'<button class="btn '+(nfCat===t[0]?'pri':'')+'" data-cat="'+t[0]+'">'+t[1]+'</button>').join('');
+}
 /* 页面骨架：标题 + 节点切换 + 分类切换（无论成功失败都保证按钮可点） */
-function nfShell(err){
-  const nodeBtns = ['n1','n2'].map(n=>'<button class="btn '+(nfNode===n?'pri':'')+'" data-node="'+n+'">'+(n==='n1'?'节点一':'节点二')+'</button>').join('');
-  const catBtns = NF_TABS.map(t=>'<button class="btn '+(nfCat===t[0]?'pri':'')+'" data-cat="'+t[0]+'">'+t[1]+'</button>').join('');
+function nfShell(err, extra){
   const body = err
     ? '<div class="card empty" style="padding:18px;color:var(--warn)">'+esc(err)+'</div>'
     : '<div class="empty" style="padding:24px">加载中…</div>';
   $('#main').innerHTML=''
     +'<h2 class="page-title">节点文件</h2>'
     +'<p class="page-sub">存储节点上传与代理产生的文件，可按分类查看。</p>'
-    +'<div class="toolbar">'+nodeBtns+'</div>'
-    +'<div class="toolbar">'+catBtns+'</div>'
+    +'<div class="toolbar">'+nfNodeButtons()+'</div>'
+    +'<div class="toolbar">'+nfCatButtons()+'</div>'
+    +(extra||'')
     +body;
   nfBind();
 }
@@ -400,25 +424,30 @@ function nfBind(){
   });
 }
 async function renderNodeFiles(){
+  // 先拉节点列表（缓存），保证节点按钮与实际配置一致
+  try{
+    const nd = await api('nodes');
+    nfNodeCache = nd.items || [];
+    if (!nfNode || !nfNodeCache.some(n=>n.id===nfNode)) nfNode = nfNodeCache.length ? nfNodeCache[0].id : '';
+  }catch(e){ nfNodeCache = []; }
   nfShell(null);
+  if (!nfNode) { nfShell('尚未配置存储节点，请到「安全设置 → 存储节点」添加'); return; }
   let d={items:[]};
-  try{ d = await api('nodefiles?node='+nfNode+'&cat='+nfCat); }
+  try{ d = await api('nodefiles?node='+encodeURIComponent(nfNode)+'&cat='+nfCat); }
   catch(e){ nfShell(e.message); return; }
-  const nodeBtns = ['n1','n2'].map(n=>'<button class="btn '+(nfNode===n?'pri':'')+'" data-node="'+n+'">'+(n==='n1'?'节点一':'节点二')+'</button>').join('');
-  const catBtns = NF_TABS.map(t=>'<button class="btn '+(nfCat===t[0]?'pri':'')+'" data-cat="'+t[0]+'">'+t[1]+'</button>').join('');
-  const rows=(d.items||[]).map(f=>'<tr><td class="mono">'+esc(f.name)+'</td>'
+  const rows=(d.items||[]).map(f=>'<tr><td class="mono ellip" title="'+esc(f.name)+'">'+esc(f.name)+'</td>'
     +'<td class="muted">'+NF_KIND(f.kind)+'</td>'
     +'<td class="muted">'+fmtBytes(f.size)+'</td></tr>').join('');
   const errBox = d.nodeError ? '<div class="card empty" style="padding:16px;margin-bottom:10px;color:var(--warn)">'+esc(d.nodeError)+'</div>' : '';
   $('#main').innerHTML=''
     +'<h2 class="page-title">节点文件</h2>'
     +'<p class="page-sub">共 '+(d.items||[]).length+' 个文件 · 合计 '+fmtBytes(d.total||0)+'</p>'
-    +'<div class="toolbar">'+nodeBtns+'</div>'
-    +'<div class="toolbar">'+catBtns+'</div>'
+    +'<div class="toolbar">'+nfNodeButtons()+'</div>'
+    +'<div class="toolbar">'+nfCatButtons()+'</div>'
     +errBox
-    +'<div class="card" style="padding:6px 12px"><table>'
+    +'<div class="card" style="padding:6px 12px"><div class="table-wrap"><table>'
     +'<thead><tr><th>文件</th><th>分类</th><th>大小</th></tr></thead>'
-    +'<tbody>'+(rows||'<tr><td colspan="3" class="empty">暂无文件</td></tr>')+'</tbody></table></div>';
+    +'<tbody>'+(rows||'<tr><td colspan="3" class="empty">暂无文件</td></tr>')+'</tbody></table></div></div>';
   nfBind();
 }
 
@@ -429,7 +458,7 @@ async function renderMods(){
     const d = await api('mods?page='+modPage+'&q='+encodeURIComponent(modQ));
     const rows=(d.items||[]).map(p=>`
       <tr>
-        <td><b>${esc(p.name)}</b><div class="muted">@${esc(p.username||'')}</div></td>
+        <td><div class="cell-clip" title="${esc(p.name)} — @${esc(p.username||'')}"><b>${esc(p.name)}</b> <span class="muted">@${esc(p.username||'')}</span></div></td>
         <td>${p.views||0}</td><td>${p.downloads||0}</td><td>${fmtBytes(p.file_size)}</td>
         <td>${p.status==='normal'?'<span class="badge ok">正常</span>':'<span class="badge bad">删除</span>'}</td>
         <td class="muted">${fmtTime(p.created_at)}</td>
@@ -445,9 +474,9 @@ async function renderMods(){
       <p class="page-sub">共 ${d.total||0} 个模组</p>
       <div class="toolbar"><input id="mq" placeholder="搜索模组名…" value="${esc(modQ)}">
         <button class="btn pri" id="msearch">搜索</button></div>
-      <div class="card" style="padding:6px 12px"><table>
+      <div class="card" style="padding:6px 12px"><div class="table-wrap"><table>
         <thead><tr><th>模组</th><th>浏览</th><th>下载</th><th>大小</th><th>状态</th><th>时间</th><th>操作</th></tr></thead>
-        <tbody>${rows||'<tr><td colspan="7" class="empty">暂无模组</td></tr>'}</tbody></table></div>
+        <tbody>${rows||'<tr><td colspan="7" class="empty">暂无模组</td></tr>'}</tbody></table></div></div>
       ${pager(d)}`;
     $('#msearch').onclick=()=>{ modQ=$('#mq').value.trim(); modPage=1; renderMods(); };
     $('#mq').onkeydown=e=>{ if(e.key==='Enter'){ modQ=$('#mq').value.trim(); modPage=1; renderMods(); } };
@@ -499,7 +528,7 @@ async function renderAnnounce(){
     const list = d.items||[];
     const rows = list.map(a=>`
       <tr>
-        <td><b>${esc(a.title)}</b><div class="muted" style="white-space:pre-wrap;max-width:320px">${esc(String(a.body||'').slice(0,80))}…</div></td>
+        <td><div class="cell-clip" title="${esc(a.title)}"><b>${esc(a.title)}</b></div><div class="muted ellip" style="margin-top:3px" title="${esc(String(a.body||'').slice(0,200))}">${esc(String(a.body||'').slice(0,80))}…</div></td>
         <td>v${a.version}</td>
         <td>${a.active?'<span class="badge ok">启用</span>':'<span class="badge bad">停用</span>'}</td>
         <td class="muted">${fmtTime(a.updated_at)}</td>
@@ -522,9 +551,9 @@ async function renderAnnounce(){
           <button class="btn pri" id="annSave">发布新公告</button>
         </div>
       </div>
-      <div class="card" style="padding:6px 12px"><table>
+      <div class="card" style="padding:6px 12px"><div class="table-wrap"><table>
         <thead><tr><th>公告</th><th>版本</th><th>状态</th><th>更新时间</th><th>操作</th></tr></thead>
-        <tbody>${rows||'<tr><td colspan="5" class="empty">暂无公告</td></tr>'}</tbody></table></div>`;
+        <tbody>${rows||'<tr><td colspan="5" class="empty">暂无公告</td></tr>'}</tbody></table></div></div>`;
     $('#annDefault').onclick=()=>{ $('#annTitle').value='欢迎来到 xfan社区'; $('#annBody').value=DEFAULT_ANN; };
     $('#annSave').onclick=async()=>{
       const title=$('#annTitle').value.trim(), body=$('#annBody').value.trim();
@@ -548,10 +577,10 @@ async function renderAnnounce(){
       };
       window.scrollTo({top:0,behavior:'smooth'});
     });
+    loadIpBans();
   }catch(e){ $('#main').innerHTML=`<div class="empty">加载失败：${esc(e.message)}</div>`; }
 }
-
-/* ---------- 安全设置 ---------- */
+/* ---------- 安全设置（开关 + 多存储节点管理） ---------- */
 async function renderSecurity(){
   try{
     const d = await api('settings');
@@ -570,29 +599,18 @@ async function renderSecurity(){
         ${rowToggle('ann_active','显示公告','关闭后前台不再弹出公告', s.ann_active==='1')}
       </div>
       <div class="card">
-        <h3>节点二配置</h3>
-        <p class="page-sub" style="margin-bottom:12px">节点一满后自动切到节点二。</p>
-        <div class="row" style="margin-bottom:12px">
-          <span class="muted">状态：</span>
-          <span id="node2State"></span>
-        </div>
-        <div class="field-like"><label class="muted">Cloudreve 地址</label>
-          <input class="txt" id="crBase" placeholder="https://pan.example.com" style="margin:6px 0 12px"></div>
-        <div class="field-like"><label class="muted">Refresh Token</label>
-          <textarea class="txt" id="crRefresh" rows="4" placeholder="粘贴 Cloudreve 的 refresh_token（JWT）" style="margin:6px 0 12px;width:100%;font-family:monospace;font-size:12px"></textarea>
-
-        </div>
-        <div class="row" style="gap:12px;flex-wrap:wrap">
-          <div style="flex:1;min-width:180px"><label class="muted">存储目录</label>
-            <input class="txt" id="crDir" placeholder="留空＝根目录" style="margin:6px 0 12px;width:100%"></div>
-        </div>
-        <div class="row" style="gap:8px;flex-wrap:wrap">
-          <button class="btn" id="node2Test">测试连接</button>
+        <h3>存储节点</h3>
+        <p class="page-sub" style="margin-bottom:12px">
+          支持 S3 兼容对象存储（Backblaze B2 / MinIO / Cloudflare R2 / 阿里云 OSS 等）与 Cloudreve v4。
+          上传时按顺序自动选择第一个未满的节点；节点满后自动切换到下一个。
+        </p>
+        <div id="nodeList"><div class="empty">加载中…</div></div>
+        <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:14px">
+          <button class="btn" id="nodeAdd">+ 添加节点</button>
           <span class="grow"></span>
-          <button class="btn danger" id="node2Clear">清除配置</button>
-          <button class="btn pri" id="node2Save">保存节点二配置</button>
+          <button class="btn pri" id="nodeSave">保存全部节点</button>
         </div>
-        <div id="node2Msg" class="muted" style="margin-top:10px"></div>
+        <div id="nodeMsg" class="muted" style="margin-top:10px"></div>
       </div>
       <div class="card" style="padding:6px 12px">
         <h3 style="margin:14px 8px 4px">IP 封禁列表</h3>
@@ -604,47 +622,164 @@ async function renderSecurity(){
       try{ await api('settings',{method:'POST',body}); sw.classList.toggle('on',on); toast('已保存'); }
       catch(e){ toast(e.message,1); }
     });
-    // ---- 节点二配置回填 ----
-    const stEl = $('#node2State');
-    if (stEl) stEl.innerHTML = s.cr_configured
-      ? '<span class="badge ok">已配置（'+esc(s.cr_base||'')+'）</span>'
-      : (s.cr_base ? '<span class="badge bad">缺少 refresh token</span>' : '<span class="muted">未配置</span>');
-    if ($('#crBase')) {
-      $('#crBase').value = s.cr_base||'';
-      $('#crRefresh').value = '';           // 不回显已保存的 token
-      $('#crDir').value = s.cr_dir||'';
-    }
-    const n2msg = $('#node2Msg');
-    const setMsg = (t, err) => { if (n2msg) { n2msg.textContent = t||''; n2msg.style.color = err ? '#f87171' : 'var(--muted)'; } };
-    const n2body = () => {
-      const b = { cr_base: $('#crBase').value.trim(), cr_dir: $('#crDir').value.trim().replace(/\/+$/,'') };
-      const rt = $('#crRefresh').value.trim();
-      if (rt) b.cr_refresh = rt;   // 留空＝不修改已保存的 token
-      return b;
+
+    /* ---- 节点管理 ---- */
+    const nmsg = $('#nodeMsg');
+    const setMsg = (t, err) => { if (nmsg) { nmsg.textContent = t||''; nmsg.style.color = err ? '#f87171' : 'var(--muted)'; } };
+    let nodes = [];
+    const typeLabel = t => t==='s3' ? 'S3 兼容对象存储' : 'Cloudreve v4';
+
+    const nodeForm = (n, i) => {
+      const s3 = n.type==='s3';
+      const capMB = n.capBytes ? Math.round(n.capBytes / 1048576) : '';
+      return `
+      <div class="card" style="background:var(--panel2);margin-bottom:12px" data-nidx="${i}">
+        <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:10px">
+          <input class="txt" data-f="name" value="${esc(n.name||'')}" placeholder="节点名称" style="max-width:180px">
+          <select class="txt" data-f="type" style="max-width:200px">
+            <option value="s3" ${s3?'selected':''}>S3 兼容对象存储</option>
+            <option value="cloudreve" ${!s3?'selected':''}>Cloudreve v4</option>
+          </select>
+          <label style="display:flex;align-items:center;gap:5px">
+            <input type="checkbox" data-f="enabled" ${n.enabled!==false?'checked':''}> 启用
+          </label>
+          <label style="display:flex;align-items:center;gap:5px" title="数字越小越优先上传">
+            优先级 <input class="txt" data-f="priority" type="number" value="${Number(n.priority||0)}" style="width:70px">
+          </label>
+          <span class="grow"></span>
+          <button class="btn sm" data-act="up">↑</button>
+          <button class="btn sm" data-act="down">↓</button>
+          <button class="btn sm danger" data-act="del">删除</button>
+        </div>
+        ${s3 ? `
+        <div class="row2">
+          <div><label class="muted">Endpoint（含 https://）</label>
+            <input class="txt" data-f="endpoint" value="${esc(n.endpoint||'')}" placeholder="https://s3.us-west-004.backblazeb2.com"></div>
+          <div><label class="muted">Region</label>
+            <input class="txt" data-f="region" value="${esc(n.region||'auto')}" placeholder="us-west-004 / auto"></div>
+          <div><label class="muted">Bucket</label>
+            <input class="txt" data-f="bucket" value="${esc(n.bucket||'')}" placeholder="my-bucket"></div>
+          <div><label class="muted">Key ID</label>
+            <input class="txt" data-f="keyId" value="${esc(n.keyId||'')}" placeholder="Access Key ID"></div>
+        </div>
+        <div class="row2" style="margin-top:8px">
+          <div><label class="muted">App Key（留空＝不修改已保存的值）</label>
+            <input class="txt" data-f="appKey" type="password" value="" placeholder="${n.appKeySet?'已保存（留空不修改）':'Secret Access Key'}"></div>
+          <div><label class="muted">对象前缀（可选）</label>
+            <input class="txt" data-f="prefix" value="${esc(n.prefix||'')}" placeholder="mods"></div>
+          <div><label class="muted">公开访问地址前缀（可选）</label>
+            <input class="txt" data-f="publicBase" value="${esc(n.publicBase||'')}" placeholder="https://cdn.example.com/mods"></div>
+        </div>` : `
+        <div class="row2">
+          <div><label class="muted">Cloudreve 地址</label>
+            <input class="txt" data-f="crBase" value="${esc(n.crBase||'')}" placeholder="https://pan.example.com"></div>
+          <div><label class="muted">Refresh Token（留空＝不修改）</label>
+            <input class="txt" data-f="crRefresh" type="password" value="" placeholder="${n.crRefreshSet?'已保存（留空不修改）':'粘贴 refresh_token'}"></div>
+        </div>
+        <div class="row2" style="margin-top:8px">
+          <div><label class="muted">存储目录</label>
+            <input class="txt" data-f="crDir" value="${esc(n.crDir||'')}" placeholder="留空＝根目录"></div>
+          <div><label class="muted">存储策略 ID（可选）</label>
+            <input class="txt" data-f="crPolicyId" value="${esc(n.crPolicyId||'')}" placeholder="留空＝默认策略"></div>
+        </div>`}
+        <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:10px;align-items:flex-end">
+          <div style="max-width:220px;flex:1">
+            <label class="muted">空间大小（MB）</label>
+            <input class="txt" data-f="capMB" type="number" value="${capMB}" placeholder="自动获取失败时请手动填写">
+          </div>
+          <button class="btn" data-act="test">测试连接 + 自动获取空间</button>
+          <button class="btn" data-act="probe">仅获取空间</button>
+        </div>
+        <div class="muted" data-msg style="margin-top:8px">${n.capKnown ? ('已用 '+fmtBytes(n.used||0)+' / '+fmtBytes(n.cap||0)) : '容量未知'}${n.error?(' · '+esc(n.error)):''}</div>
+      </div>`;
     };
-    $('#node2Save').onclick = async () => {
+
+    const renderNodes = () => {
+      const box = $('#nodeList'); if (!box) return;
+      if (!nodes.length) { box.innerHTML = '<div class="empty">还没有存储节点，点「+ 添加节点」创建</div>'; return; }
+      box.innerHTML = nodes.map((n,i)=>nodeForm(n,i)).join('');
+      $$('#nodeList .card').forEach(card=>{
+        const i = Number(card.dataset.nidx);
+        card.querySelectorAll('[data-f]').forEach(inp=>{
+          const f = inp.dataset.f;
+          inp.oninput = inp.onchange = () => {
+            const n = nodes[i]; if (!n) return;
+            if (f==='enabled') n.enabled = inp.checked;
+            else if (f==='priority') n.priority = Number(inp.value||0);
+            else if (f==='capMB') { n.capMB = inp.value===''?null:Number(inp.value); if(n.capMB!=null) n.capBytes = Math.round(n.capMB*1048576); }
+            else if (f==='type') { n.type = inp.value; renderNodes(); }
+            else n[f] = inp.value;
+          };
+        });
+        card.querySelectorAll('[data-act]').forEach(btn=>{
+          btn.onclick = async () => {
+            const act = btn.dataset.act;
+            const n = nodes[i]; if (!n) return;
+            if (act==='del') {
+              if (!confirm('确定删除节点「'+(n.name||'未命名')+'」？已上传的文件不会自动删除。')) return;
+              nodes.splice(i,1); renderNodes(); setMsg('节点已删除，记得点「保存全部节点」');
+              return;
+            }
+            if (act==='up' && i>0) { const t=nodes[i-1]; nodes[i-1]=nodes[i]; nodes[i]=t; renderNodes(); return; }
+            if (act==='down' && i<nodes.length-1) { const t=nodes[i+1]; nodes[i+1]=nodes[i]; nodes[i]=t; renderNodes(); return; }
+            if (act==='test' || act==='probe') {
+              const msgEl = card.querySelector('[data-msg]');
+              btn.disabled = true;
+              if (msgEl) msgEl.textContent = act==='test' ? '正在测试连接…' : '正在获取空间…';
+              try {
+                if (act==='test') {
+                  const r = await api('nodes/test', { method:'POST', body:{ node: n } });
+                  if (r.capBytes>0) { n.capBytes = r.capBytes; n.capMB = Math.round(r.capBytes/1048576); n.capAuto = true; n.capError=''; }
+                  if (msgEl) msgEl.textContent = r.message || '连接成功';
+                } else {
+                  await api('nodes', { method:'POST', body:{ nodes: nodes, capUnit:'MB' } });
+                  const r = await api('nodes/probe', { method:'POST', body:{ id: n.id } });
+                  if (r.capBytes>0) { n.capBytes = r.capBytes; n.capMB = Math.round(r.capBytes/1048576); n.capAuto = true; n.capError=''; }
+                  if (msgEl) msgEl.textContent = r.message || '已获取空间';
+                  if (r.needManualCap) setMsg(r.message, true);
+                }
+                renderNodes();
+              } catch(e) {
+                if (msgEl) msgEl.textContent = '失败：'+e.message;
+                setMsg('操作失败：'+e.message, true);
+              } finally { btn.disabled = false; }
+            }
+          };
+        });
+      });
+    };
+
+    try{
+      const nd = await api('nodes');
+      nodes = (nd.items||[]).map(n=>{
+        const c = { ...n };
+        c.capMB = n.capBytes ? Math.round(n.capBytes/1048576) : null;
+        return c;
+      });
+    }catch(e){ nodes = []; }
+    renderNodes();
+
+    $('#nodeAdd').onclick = () => {
+      nodes.push({ id:'', name:'新节点', type:'s3', enabled:true, priority:nodes.length,
+        endpoint:'', region:'auto', bucket:'', keyId:'', appKey:'', prefix:'', publicBase:'',
+        capBytes:0, capMB:null, capAuto:false, capError:'' });
+      renderNodes();
+    };
+    $('#nodeSave').onclick = async () => {
       try {
-        await api('settings',{method:'POST',body:n2body()});
-        setMsg('✓ 节点二配置已保存');
-        toast('已保存', 'ok'); renderSecurity();
+        const payload = nodes.map((n,i)=>({
+          id: n.id || ('n'+(i+1)+'_'+Math.random().toString(36).slice(2,6)),
+          name: n.name, type: n.type, enabled: n.enabled !== false, priority: Number(n.priority||0),
+          endpoint: n.endpoint, region: n.region, bucket: n.bucket,
+          keyId: n.keyId, appKey: n.appKey, prefix: n.prefix, publicBase: n.publicBase,
+          crBase: n.crBase, crRefresh: n.crRefresh, crDir: n.crDir, crPolicyId: n.crPolicyId,
+          capMB: n.capMB, capBytes: n.capBytes, capAuto: n.capAuto, capError: n.capError,
+        }));
+        await api('nodes', { method:'POST', body:{ nodes: payload, capUnit:'MB' } });
+        setMsg('✓ 节点配置已保存');
+        toast('已保存','ok');
+        renderSecurity();
       } catch(e){ setMsg('保存失败：'+e.message, true); toast(e.message,1); }
-    };
-    $('#node2Test').onclick = async () => {
-      // 先保存再测试（使用页面当前填写的值）
-      setMsg('正在测试连接…');
-      try {
-        await api('settings',{method:'POST',body:n2body()});
-        const r = await api('node2/test',{method:'POST'});
-        setMsg('✓ '+ (r.message||'连接成功'));
-        toast('节点二连接成功','ok'); renderSecurity();
-      } catch(e){ setMsg('测试失败：'+e.message, true); toast(e.message,1); }
-    };
-    $('#node2Clear').onclick = async () => {
-      if(!confirm('确定清除节点二全部配置？已上传到节点二的文件不会自动删除。')) return;
-      try {
-        await api('settings',{method:'POST',body:{cr_base:'',cr_refresh:null,cr_dir:''}});
-        setMsg('已清除节点二配置'); toast('已清除','ok'); renderSecurity();
-      } catch(e){ setMsg('清除失败：'+e.message, true); toast(e.message,1); }
     };
     loadIpBans();
   }catch(e){ $('#main').innerHTML=`<div class="empty">加载失败：${esc(e.message)}</div>`; }
@@ -658,8 +793,8 @@ async function loadIpBans(){
       <div class="row" style="padding:8px">
         <input class="txt" id="banIp" placeholder="输入要封禁的 IP" style="flex:1">
         <button class="btn danger" id="banIpBtn">封禁</button></div>
-      ${list.length?`<table><thead><tr><th>IP</th><th>原因</th><th>时间</th><th>操作</th></tr></thead><tbody>
-        ${list.map(x=>`<tr><td class="mono">${esc(x.ip)}</td><td class="muted">${esc(x.reason||'—')}</td>
+      ${list.length?`<div class="table-wrap"><table><thead><tr><th>IP</th><th>原因</th><th>时间</th><th>操作</th></tr></thead><tbody>
+        ${list.map(x=>`<tr><td class="mono ellip" title="${esc(x.ip)}">${esc(x.ip)}</td><td class="muted ellip" title="${esc(x.reason||'—')}">${esc(x.reason||'—')}</td>
           <td class="muted">${fmtTime(x.created_at)}</td>
           <td><button class="btn sm" data-unban="${esc(x.ip)}">解封</button></td></tr>`).join('')}
       </tbody></table>`:'<div class="empty">暂无封禁 IP</div>'}`;

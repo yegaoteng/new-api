@@ -33,6 +33,16 @@ id = "a2ce0e73d71c4a93b8a9360ea595e1bc"
 binding = "PRISM"
 service = "prism"
 
+# ---- 多存储节点 ----
+# 节点写在后台「安全设置 → 存储节点」里（存进 D1 settings.nodes 表）。
+# 支持任意数量，类型可选：
+#   s3        —— 任意 S3 兼容对象存储（B2 / MinIO / Cloudflare R2 / 阿里云 OSS S3 模式 / 腾讯云 COS）
+#   cloudreve —— Cloudreve v4 网盘
+# 若 settings.nodes 为空，则自动把下面的 B2_* 环境变量作为第一个节点（n1），
+# 旧的 cr_base / cr_refresh / cr_dir 设置项作为第二个节点（n2），保证升级后不丢配置。
+# 空间大小会尝试自动获取：B2 走 bucket info 接口、Cloudreve 走存储策略接口；
+# 标准 S3 协议不提供总容量查询，获取不到时后台会提示手动填写（按 MB）。
+
 # ------------------------------------------------------------
 # 非敏感配置，可以直接写在 [vars]
 # 密钥一律用 `wrangler secret put`，见 .dev.vars.example / README

@@ -3095,19 +3095,10 @@ async function viewSkins(){
     renderSkinList(b.dataset.tab);
   });
   renderSkinList('skin');
-
-  // 3D 预览
-  const canvas = $('#previewCanvas');
-  const selSkin = $('#selSkin'), selCape = $('#selCape');
-  selSkin.innerHTML = '<option value="">默认史蒂夫</option>' +
-    skinItems.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
-  selCape.innerHTML = '<option value="">无</option>' +
-    capeItems.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
-
-  // 史蒂夫底图（本地 data URI，避免外网超时导致 3D 预览空白）
-  // 8x8 的纯色方块图：选不到皮肤时可以显示一个默认的史蒂夫色（不需要外网）
+/* ---------- 3D 预览：skinview3d（three.js）+ Canvas 2D 回退 ---------- */
+  // 史蒂夫底图（本地 Canvas 绘制，不依赖外网）
   const STEVEN = makeStevenTexture();
-  let renderer = null, skinImg = null, capeImg = null, elytraImg = null;
+  let skinImg = null, capeImg = null, elytraImg = null;
   const loadImg = (url, timeout = 8000) => new Promise((res) => {
     if (!url) return res(null);
     const im = new Image();
@@ -3120,21 +3111,118 @@ async function viewSkins(){
     if (im.complete && im.naturalWidth > 0) { if (done) return; done = true; clearTimeout(t); res(im); }
   });
 
+  const canvas = $('#previewCanvas');
+  const selSkin = $('#selSkin'), selCape = $('#selCape');
+  if (canvas && selSkin && selCape) {
+    selSkin.innerHTML = '<option value="">默认史蒂夫</option>' +
+      skinItems.map(x => '<option value="' + esc(x.id) + '">' + esc(x.name) + '</option>').join('');
+    selCape.innerHTML = '<option value="">无</option>' +
+      capeItems.map(x => '<option value="' + esc(x.id) + '">' + esc(x.name) + '</option>').join('');
+  }
+
+  // skinview3d（three.js）多 CDN 加载；全部失败则回退到 Canvas 2D 渲染
+  const SV3D_SOURCES = [
+    'https://cdn.jsdelivr.net/npm/skinview3d@3.4.2/+esm',
+    'https://esm.sh/skinview3d@3.4.2',
+    'https://fastly.jsdelivr.net/npm/skinview3d@3.4.2/+esm',
+  ];
+  async function loadSkinview3d(){
+    if (sv3dModule) return sv3dModule;
+    if (sv3dLoadPromise) return sv3dLoadPromise;   // 并发共享同一次加载
+    sv3dLoadPromise = (async () => {
+      for (const url of SV3D_SOURCES) {
+        try {
+          const mod = await import(/* @vite-ignore */ url);
+          if (mod && typeof mod.SkinViewer === 'function') { sv3dModule = mod; return mod; }
+        } catch (e) { console.warn('[skin3d] source failed', url, String(e).slice(0,90)); }
+      }
+      return null;
+    })();
+    const r = await sv3dLoadPromise;
+    if (!r) sv3dLoadPromise = null;   // 失败允许下次重试
+    return r;
+  }
+
+  let capeCv = null, elytraCv = null;
+  function capeCanvas(){
+    if (!capeCv) { capeCv = document.createElement('canvas'); capeCv.width = 64; capeCv.height = 32; }
+    return capeCv;
+  }
+  function elytraCanvas(){
+    if (!elytraCv) { elytraCv = document.createElement('canvas'); elytraCv.width = 64; elytraCv.height = 32; }
+    return elytraCv;
+  }
+  function imgToCanvas(img, cv){
+    if (!img) return null;
+    const g = cv.getContext('2d');
+    g.clearRect(0, 0, cv.width, cv.height);
+    try { g.drawImage(img, 0, 0, cv.width, cv.height); } catch (_) {}
+    return cv;
+  }
+
+  async function ensureSkinview(){
+    if (sv3dViewer && sv3dCanvasRef === canvas) return true;   // 复用
+    const mod = await loadSkinview3d();
+    if (!mod) return false;
+    if (!canvas || !canvas.isConnected) return false;
+    // canvas 变了：旧的 viewer 失效，先 dispose
+    if (sv3dViewer && sv3dCanvasRef !== canvas) { try { sv3dViewer.dispose(); } catch (_) {} sv3dViewer = null; }
+    try {
+      const viewer = new mod.SkinViewer({
+        canvas: canvas,
+        width: canvas.width,
+        height: canvas.height,
+        pixelRatio: 'match-device',
+        preserveDrawingBuffer: true,
+      });
+      sv3dViewer = viewer;
+      sv3dCanvasRef = canvas;
+      return true;
+    } catch (e) {
+      console.error('[skin3d] skinview3d init failed', e);
+      sv3dViewer = null; sv3dCanvasRef = null;
+      return false;
+    }
+  }
+
+  let renderer = null;   // 2D 回退渲染器
   async function refreshPreview(){
     const sUrl = selSkin.value ? (skinItems.find(x => x.id === selSkin.value) || {}).url : null;
     const cItem = selCape.value ? capeItems.find(x => x.id === selCape.value) : null;
-    // 选中了皮肤就用用户的图；否则用本地生成的史蒂夫底图（不依赖外网）
     skinImg = sUrl ? (await loadImg(sUrl)) : STEVEN;
     if (!skinImg) skinImg = STEVEN;
     capeImg = cItem ? (await loadImg(cItem.url)) : null;
     elytraImg = cItem ? (await loadImg(cItem.url)) : null;
-    // 页面可能已被切走，canvas 已失效 → 直接放弃本次渲染
-    if (!canvas.isConnected) return;
+    if (!canvas || !canvas.isConnected) return;
+
+    const ok = await ensureSkinview();
+    if (ok && sv3dViewer) {
+      try {
+        const v = sv3dViewer;
+        const mkSkinCv = () => { const c = document.createElement('canvas'); c.width = 64; c.height = 64; return imgToCanvas(skinImg, c); };
+        if (sUrl && skinImg) v.loadSkin(imgToCanvas(skinImg, mkSkinCv()));
+        else if (skinImg) v.loadSkin(mkSkinCv());
+        const wearCape = $('#wearCape').checked;
+        const wearElytra = $('#wearElytra').checked;
+        if (wearElytra && elytraImg) {
+          v.loadCape(imgToCanvas(elytraImg, elytraCanvas()), { backEquipment: 'elytra' });
+        } else if (wearCape && capeImg) {
+          v.loadCape(imgToCanvas(capeImg, capeCanvas()), { backEquipment: 'cape' });
+        } else {
+          v.loadCape(null);
+        }
+        v.render();
+        return;
+      } catch (e) {
+        console.error('[skin3d] skinview3d update failed', e);
+      }
+    }
+    // 回退：内置 Canvas 2D 渲染
     if (!renderer) {
       renderer = createSkinRenderer(canvas, skinImg, {
         capeImg, elytraImg, wearCape: $('#wearCape').checked, wearElytra: $('#wearElytra').checked,
       });
-      activeSkinRenderer = renderer;   // 登记到全局句柄，切页时统一 stop
+      activeSkinRenderer = renderer;
       renderer.start();
     } else {
       renderer.setImage(skinImg);
@@ -3146,10 +3234,24 @@ async function viewSkins(){
   selCape.onchange = refreshPreview;
   $('#wearCape').onchange = refreshPreview;
   $('#wearElytra').onchange = refreshPreview;
-  $('#rotL').onclick = () => { if (renderer) { renderer.setYaw(renderer.getYaw() - 0.35); renderer.render(); } };
-  $('#rotR').onclick = () => { if (renderer) { renderer.setYaw(renderer.getYaw() + 0.35); renderer.render(); } };
-  $('#autoRot').onclick = () => { if (renderer) renderer.toggleAuto(); };
+  $('#rotL').onclick = () => {
+    if (sv3dViewer && sv3dViewer.playerWrapper) { sv3dViewer.playerWrapper.rotation.y -= 0.35; sv3dViewer.render(); }
+    else if (renderer) { renderer.setYaw(renderer.getYaw() - 0.35); renderer.render(); }
+  };
+  $('#rotR').onclick = () => {
+    if (sv3dViewer && sv3dViewer.playerWrapper) { sv3dViewer.playerWrapper.rotation.y += 0.35; sv3dViewer.render(); }
+    else if (renderer) { renderer.setYaw(renderer.getYaw() + 0.35); renderer.render(); }
+  };
+  $('#autoRot').onclick = () => {
+    if (sv3dViewer) {
+      sv3dViewer.autoRotate = !sv3dViewer.autoRotate;
+      sv3dViewer.autoRotateSpeed = 1.0;
+      sv3dViewer.render();
+    } else if (renderer) renderer.toggleAuto();
+  };
   refreshPreview();
+
+
 
   function renderSkinList(tab){
     const box = $('#skinList'); if (!box) return;
@@ -3472,8 +3574,15 @@ function parseRoute(){
 }
 /* 3D 预览渲染器的全局句柄：每次路由切换时停掉旧的，避免 rAF 循环越积越多 */
 let activeSkinRenderer = null;
+/* skinview3d（three.js）播放器：模块级持有，切页时 dispose；
+   viewSkins 每次会重建 DOM（新的 canvas），因此必须比对 canvas 决定是否重建 viewer。 */
+let sv3dModule = null;
+let sv3dViewer = null;
+let sv3dCanvasRef = null;
+let sv3dLoadPromise = null;
 function stopSkinRenderer(){
   if (activeSkinRenderer) { try { activeSkinRenderer.stop(); } catch (_) {} activeSkinRenderer = null; }
+  if (sv3dViewer) { try { sv3dViewer.dispose(); } catch (_) {} sv3dViewer = null; sv3dCanvasRef = null; }
 }
 
 async function renderRoute(){
