@@ -53,6 +53,20 @@ MAX_UPLOAD_MB = "10"
 PAGE_SIZE = "20"
 PRISM_BASE = "https://auth.ffurry.cc.cd"
 PRISM_CLIENT_ID = "al_284832b3e87fc087c388"
-PRISM_REDIRECT_URI = "https://comm.ffurry.cc.cd/api/auth/prism/callback"
+
+# ---- 域名白名单：主域名 + CDN 域名 ----
+# 只有列在这里的域名能访问站点，其余返回 403（localhost 始终放行）
+ALLOWED_HOSTS = "comm.xfan.ccwu.cc,comm.ffurry.cc.cd"
+
+# ---- 站点域名 → Auth API 域名（授权登录按访问域名自动切换）----
+# 格式："站点域名=auth域名,站点域名=auth域名"
+# 用户从哪个域名进来，就用哪个域名对应的 Auth API；回调地址也按访问域名动态生成
+AUTH_API_MAP = "comm.xfan.ccwu.cc=auth.xfan.ccwu.cc,comm.ffurry.cc.cd=auth.ffurry.cc.cd"
+
+# ---- PRISM_REDIRECT_URI 留空 ----
+# 留空时回调地址自动按用户访问域名生成，两个域名都能走授权登录。
+# 若只想固定走一个域名，再取消下面这行的注释：
+# PRISM_REDIRECT_URI = "https://comm.ffurry.cc.cd/api/auth/prism/callback"
+
 SESSION_DAYS = "30"
 SITE_NAME = "xfan社区"

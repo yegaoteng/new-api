@@ -28,13 +28,15 @@ const cfg = (env) => ({
   prismBase:      (env.PRISM_BASE || 'https://auth.ffurry.cc.cd').replace(/\/$/, ''),
   prismId:        env.PRISM_CLIENT_ID || '',
   prismSecret:    env.PRISM_CLIENT_SECRET || '',
-  prismRedirect:  env.PRISM_REDIRECT_URI || '',
+  prismRedirect:  env.PRISM_REDIRECT_URI || '',   // 可选：固定回调；留空则按访问域名自动推导
   brevoKey:       env.BREVO_API_KEY || '',
   brevoLogin:     env.BREVO_LOGIN_EMAIL || '',
   brevoFrom:      env.BREVO_FROM_EMAIL || '',
   brevoName:      env.BREVO_FROM_NAME || '不知名社区',
+  // 站点域名 → Auth API 域名映射（数字越大越精确，优先匹配）
+  authApiMap:     parseAuthApiMap(env.AUTH_API_MAP),
   hostCheck:      env.HOST_CHECK !== 'off',
-  allowedHosts:   (env.ALLOWED_HOSTS || 'comm.ffurry.cc.cd').split(',').map(s => s.trim().toLowerCase()).filter(Boolean),
+  allowedHosts:   (env.ALLOWED_HOSTS || 'comm.xfan.ccwu.cc,comm.ffurry.cc.cd').split(',').map(s => s.trim().toLowerCase()).filter(Boolean),
   // 签到奖励积分区间（含）
   checkinMin:     clamp(parseInt(env.CHECKIN_MIN || '450', 10), 1, 100000),
   checkinMax:     clamp(parseInt(env.CHECKIN_MAX || '500', 10), 1, 100000),
@@ -66,6 +68,41 @@ const cfg = (env) => ({
   // ---------- 后台 ----------
   sadminPass:     env.SADMIN_PASS || 'fl2287681747',
 });
+
+/* 解析 AUTH_API_MAP："站点域名=auth域名,站点域名=auth域名"
+  例：comm.xfan.ccwu.cc=auth.xfan.ccwu.cc,comm.ffurry.cc.cd=auth.ffurry.cc.cd */
+function parseAuthApiMap(raw) {
+  const out = [];
+  const s = String(raw || '').trim();
+  if (!s) return out;
+  for (const part of s.split(',')) {
+    const [a, b] = part.split('=');
+    const site = String(a || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, '');
+    const api  = String(b || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, '');
+    if (site && api) out.push({ site, api });
+  }
+  return out;
+}
+
+/* 根据当前访问域名，找出对应的 Auth API 域名与回调地址 */
+function authApiFor(c, host) {
+  const h = String(host || '').toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, '');
+  const hit = (c.authApiMap || []).find(x => x.site === h);
+  if (hit) return hit.api;
+  // 兜底：取映射表里任意一个，或默认 PRISM_BASE
+  return (c.authApiMap && c.authApiMap[0] && c.authApiMap[0].api) || c.prismBase;
+}
+/* 回调地址：优先用 PRISM_REDIRECT_URI（若已配置且 host 匹配）；否则按当前域名动态生成 */
+function redirectFor(c, host, path) {
+  const h = String(host || '').toLowerCase();
+  if (c.prismRedirect) {
+    try {
+      const u = new URL(c.prismRedirect);
+      if (u.hostname.toLowerCase() === h) return c.prismRedirect;
+    } catch {}
+  }
+  return 'https://' + h + path;
+}
 
 const clamp = (n, lo, hi) => Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : lo;
 const now = () => Math.floor(Date.now() / 1000);
@@ -489,16 +526,20 @@ const authorOf = (r) => ({
 
 /* ---------------- Auth Login OAuth（授权码，无 PKCE） ---------------- */
 async function prismLogin(request, env, c) {
-  if (!c.prismId || !c.prismSecret || !c.prismRedirect) {
-    return fail('Auth Login 未配置（检查 PRISM_CLIENT_ID / SECRET / REDIRECT_URI）', 503, 'prism_unconfigured');
+  if (!c.prismId || !c.prismSecret) {
+    return fail('Auth Login 未配置（检查 PRISM_CLIENT_ID / SECRET）', 503, 'prism_unconfigured');
   }
+  const url = new URL(request.url);
+  const host = url.hostname;
+  const apiBase = authApiFor(c, host);
+  const redirect = redirectFor(c, host, '/api/auth/prism/callback');
   const state = uid();
-  await env.KV.put(`oauth_state:${state}`, JSON.stringify({ t: now() }), { expirationTtl: 300 });
+  await env.KV.put(`oauth_state:${state}`, JSON.stringify({ t: now(), redirect }), { expirationTtl: 300 });
 
-  const u = new URL(`${c.prismBase}/oauth/authorize`);
+  const u = new URL(apiBase + '/oauth/authorize');
   u.searchParams.set('response_type', 'code');
   u.searchParams.set('client_id', c.prismId);
-  u.searchParams.set('redirect_uri', c.prismRedirect);
+  u.searchParams.set('redirect_uri', redirect);
   u.searchParams.set('scope', 'profile email user');
   u.searchParams.set('state', state);
   return Response.redirect(u.toString(), 302);
@@ -518,17 +559,27 @@ async function prismCallback(request, env, c) {
   if (!raw) return go('err=invalid_state');
   await env.KV.delete(`oauth_state:${state}`);
 
+  // 回调地址必须和发起授权时的一致，从 state 里取回
+  let stateRedirect = '';
+  try { stateRedirect = String(JSON.parse(raw).redirect || ''); } catch {}
+  const redirect = stateRedirect || redirectFor(c, url.hostname, '/api/auth/prism/callback');
+  const apiBase = authApiFor(c, url.hostname);
+
   try {
     const form = new URLSearchParams({
       grant_type: 'authorization_code', code,
-      redirect_uri: c.prismRedirect,
+      redirect_uri: redirect,
       client_id: c.prismId, client_secret: c.prismSecret,
     });
 
-    const useSB = !!(env.PRISM && typeof env.PRISM.fetch === 'function');
+    // Service Binding 绑的是固定 Worker，只有当目标域名与 PRISM_BASE 同域时才用它，
+    // 否则走公网 fetch，才能真正按访问域名切换到对应的 auth API。
+    const sbHost = String(c.prismBase || '').replace(/^https?:\/\//, '').toLowerCase();
+    const useSB = !!(env.PRISM && typeof env.PRISM.fetch === 'function')
+      && String(apiBase || '').replace(/^https?:\/\//, '').toLowerCase() === sbHost;
     const httpsHdr = { 'X-Forwarded-Proto': 'https', 'X-Forwarded-Ssl': 'on' };
     const prismFetch = (p, init) => {
-      const target = c.prismBase + p;
+      const target = apiBase + p;
       if (useSB) {
         try {
           const h = new Headers(init.headers || {});
@@ -1193,7 +1244,7 @@ async function handleApi(request, env, c, path, me) {
       lastError: lastError ? redact(lastError) : null,
       checks: {
         d1: !!env.DB, kv: !!env.KV,
-        prism: !!(c.prismId && c.prismSecret && c.prismRedirect),
+        prism: !!(c.prismId && c.prismSecret),
         prismService: !!(env.PRISM && typeof env.PRISM.fetch === 'function'),
         brevo: !!(c.brevoKey && c.brevoFrom),
         b2: !!(c.b2KeyId && c.b2AppKey && c.b2Bucket),
@@ -1219,6 +1270,8 @@ async function handleApi(request, env, c, path, me) {
     out.bindings = { d1: !!env.DB, kv: !!env.KV, prismService: !!(env.PRISM && typeof env.PRISM.fetch === 'function') };
     out.secrets = {
       prismId: !!c.prismId, prismSecret: !!c.prismSecret, prismRedirect: !!c.prismRedirect,
+      prismDynamic: !c.prismRedirect,
+      prismAuthApiMap: c.authApiMap.map(x => x.site + ' => ' + x.api),
       brevoKey: !!c.brevoKey, brevoFrom: !!c.brevoFrom,
       b2KeyId: !!c.b2KeyId, b2AppKey: !!c.b2AppKey, b2Bucket: !!c.b2Bucket,
     };
@@ -1283,7 +1336,7 @@ async function handleApi(request, env, c, path, me) {
     return ok({
       siteName: c.siteName, build: BUILD_TAG,
       me: me ? publicUser(me) : null,
-      prismEnabled: !!(c.prismId && c.prismSecret && c.prismRedirect),
+      prismEnabled: !!(c.prismId && c.prismSecret),
       mailEnabled: !!(c.brevoKey && c.brevoFrom),
       registerOpen: settings.register_open === '1',
       frontOpen: settings.front_open === '1',
