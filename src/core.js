@@ -1,0 +1,155 @@
+import { db } from './db.js';
+
+export function esc(v) {
+  return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+}
+
+export function jparse(v, fallback) {
+  try { return JSON.parse(v || ''); } catch { return fallback; }
+}
+
+export function nowSec() {
+  return Math.floor(Date.now() / 1000);
+}
+
+export function fmtSize(n) {
+  const v = Number(n || 0);
+  if (v >= 1073741824) return `${(v / 1073741824).toFixed(2)} GB`;
+  if (v >= 1048576) return `${(v / 1048576).toFixed(1)} MB`;
+  if (v >= 1024) return `${(v / 1024).toFixed(1)} KB`;
+  return `${v} B`;
+}
+
+export function timeAgo(ts) {
+  const d = nowSec() - Number(ts || 0);
+  if (d < 60) return '刚刚';
+  if (d < 3600) return `${Math.floor(d / 60)} 分钟前`;
+  if (d < 86400) return `${Math.floor(d / 3600)} 小时前`;
+  if (d < 2592000) return `${Math.floor(d / 86400)} 天前`;
+  return new Date(Number(ts) * 1000).toISOString().slice(0, 10);
+}
+
+export function dateStr(ts) {
+  return new Date(Number(ts || 0) * 1000).toISOString().slice(0, 16).replace('T', ' ');
+}
+
+export function parseCookies(req) {
+  const out = {};
+  for (const part of (req.headers.get('cookie') || '').split(';')) {
+    const i = part.indexOf('=');
+    if (i < 0) continue;
+    out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return out;
+}
+
+export function md(src) {
+  const e = esc(String(src || '').replace(/\r/g, ''));
+  const codes = [];
+  let t = e.replace(/```([\s\S]*?)```/g, (_, c) => {
+    codes.push(c.replace(/^\n|\n$/g, ''));
+    return `\n@@CODE${codes.length - 1}@@\n`;
+  });
+  const out = [];
+  let list = null;
+  const flush = () => { if (list) { out.push(`<ul>${list.join('')}</ul>`); list = null; } };
+  const inline = s => s
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>');
+  for (const raw of t.split('\n')) {
+    const line = raw.trim();
+    const cm = line.match(/^@@CODE(\d+)@@$/);
+    if (cm) { flush(); out.push(`<pre><code>${codes[Number(cm[1])]}</code></pre>`); continue; }
+    if (/^[-*]\s+/.test(line)) { if (!list) list = []; list.push(`<li>${inline(line.replace(/^[-*]\s+/, ''))}</li>`); continue; }
+    flush();
+    if (!line) continue;
+    const h = line.match(/^(#{1,4})\s+(.*)$/);
+    if (h) { const n = Math.min(4, h[1].length + 1); out.push(`<h${n}>${inline(h[2])}</h${n}>`); continue; }
+    if (/^&gt;\s?/.test(line)) { out.push(`<blockquote>${inline(line.replace(/^&gt;\s?/, ''))}</blockquote>`); continue; }
+    out.push(`<p>${inline(line)}</p>`);
+  }
+  flush();
+  return out.join('\n');
+}
+
+export class Router {
+  constructor() { this.routes = []; }
+  add(method, path, fn) {
+    const keys = [];
+    let pattern = '';
+    for (const p of path.split(/(:[A-Za-z_][A-Za-z0-9_]*)/g)) {
+      if (p.startsWith(':')) { keys.push(p.slice(1)); pattern += '([^/]+)'; }
+      else pattern += p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }
+    this.routes.push({ method, keys, re: new RegExp(`^${pattern}/?$`), fn });
+  }
+  get(p, fn) { this.add('GET', p, fn); }
+  post(p, fn) { this.add('POST', p, fn); }
+  async handle(ctx) {
+    for (const r of this.routes) {
+      if (r.method !== ctx.req.method) continue;
+      const m = r.re.exec(ctx.url.pathname);
+      if (!m) continue;
+      ctx.params = {};
+      r.keys.forEach((k, i) => { ctx.params[k] = decodeURIComponent(m[i + 1]); });
+      return await r.fn(ctx);
+    }
+    return null;
+  }
+}
+
+export function createCtx(req, env, url) {
+  const cookieJar = [];
+  const ctx = {
+    req, env, url, params: {}, query: url.searchParams,
+    headers: new Headers(), cookieJar, database: db(env),
+    user: null, sid: null,
+    setCookie(name, value, opts = {}) {
+      let s = `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=${opts.sameSite || 'Lax'}; Max-Age=${opts.maxAge ?? 0}`;
+      if (opts.secure !== false) s += '; Secure';
+      cookieJar.push(s);
+    },
+    clearCookie(name) {
+      cookieJar.push(`${name}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure`);
+    },
+    json(data, status = 200) {
+      return new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+    },
+    html(body, status = 200) {
+      return new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
+    },
+    text(body, status = 200) {
+      return new Response(String(body), { status, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
+    },
+    redirect(loc, status = 302) {
+      return new Response(null, { status, headers: { location: loc, 'cache-control': 'no-store' } });
+    },
+  };
+  return ctx;
+}
+
+export function finalize(res, ctx) {
+  const out = new Response(res.body, res);
+  for (const c of ctx.cookieJar) out.headers.append('set-cookie', c);
+  ctx.headers.forEach((v, k) => out.headers.set(k, v));
+  return out;
+}
+
+export async function readBody(ctx) {
+  const ct = ctx.req.headers.get('content-type') || '';
+  if (ct.includes('application/json')) return await ctx.req.json().catch(() => ({}));
+  if (ct.includes('multipart/form-data') || ct.includes('application/x-www-form-urlencoded')) {
+    const fd = await ctx.req.formData().catch(() => null);
+    const o = {};
+    if (fd) for (const [k, v] of fd) o[k] = String(v);
+    return o;
+  }
+  return {};
+}
+
+export function pageInfo(query, total, size) {
+  const page = Math.max(1, Number(query.get('page') || 1));
+  return { page, size, total, pages: Math.max(1, Math.ceil(total / size)), offset: (page - 1) * size };
+}

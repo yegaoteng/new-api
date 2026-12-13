@@ -1,0 +1,221 @@
+import { parseCookies, nowSec, esc } from './core.js';
+import { randomHex, constantTimeEqual, signSession, verifySession, hmacHex } from './crypto.js';
+import { audit } from './db.js';
+
+const DAY = 86400;
+
+function secret(ctx) {
+  return ctx.env.SESSION_SECRET || ctx.env.MASTER_KEY || 'prism-local';
+}
+
+function base(env) {
+  return String(env.BASE_URL || 'https://localhost').replace(/\/$/, '');
+}
+
+export function callbackUri(env, provider) {
+  return `${base(env)}/auth/callback/${provider}`;
+}
+
+export function providerConfig(env, provider) {
+  if (provider === 'littleskin') return {
+    id: 'littleskin',
+    label: 'LittleSkin',
+    authorize: `${env.LITTLESKIN_ORIGIN || 'https://littleskin.cn'}/oauth/authorize`,
+    token: `${env.LITTLESKIN_ORIGIN || 'https://littleskin.cn'}/oauth/token`,
+    userinfo: `${env.LITTLESKIN_API_BASE || 'https://littleskin.cn'}/api/user`,
+    clientId: env.LITTLESKIN_CLIENT_ID || '',
+    clientSecret: env.LITTLESKIN_CLIENT_SECRET || '',
+    scope: env.LITTLESKIN_SCOPE || 'User.Read',
+  };
+  return {
+    id: 'authlogin',
+    label: 'Auth Login',
+    authorize: `${env.AUTH_ORIGIN || 'https://auth.ffurry.cc.cd'}/oauth/authorize`,
+    token: `${env.AUTH_ORIGIN || 'https://auth.ffurry.cc.cd'}/oauth/token`,
+    userinfo: `${env.AUTH_ORIGIN || 'https://auth.ffurry.cc.cd'}/oauth/userinfo`,
+    clientId: env.AUTH_CLIENT_ID || '',
+    clientSecret: env.AUTH_CLIENT_SECRET || '',
+    scope: env.AUTH_SCOPE || 'profile email user',
+  };
+}
+
+export function authorizeUrl(env, provider, state) {
+  const c = providerConfig(env, provider);
+  const p = new URLSearchParams({
+    client_id: c.clientId,
+    redirect_uri: callbackUri(env, provider),
+    response_type: 'code',
+    scope: c.scope,
+    state,
+  });
+  return `${c.authorize}?${p}`;
+}
+
+export async function exchangeCode(env, provider, code) {
+  const c = providerConfig(env, provider);
+  const body = new URLSearchParams({
+    grant_type: 'authorization_code',
+    code,
+    client_id: c.clientId,
+    client_secret: c.clientSecret,
+    redirect_uri: callbackUri(env, provider),
+  });
+  const res = await fetch(c.token, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded', 'accept': 'application/json' },
+    body,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.access_token) throw new Error(data.error_description || data.error || 'token_failed');
+  return data;
+}
+
+export async function fetchProfile(env, provider, accessToken) {
+  const c = providerConfig(env, provider);
+  const res = await fetch(c.userinfo, {
+    headers: { authorization: `Bearer ${accessToken}`, accept: 'application/json' },
+  });
+  if (!res.ok) return null;
+  let d = await res.json().catch(() => null);
+  if (!d) return null;
+  if (d.data && typeof d.data === 'object') d = d.data;
+  if (d.user && typeof d.user === 'object') d = d.user;
+  const id = d.id ?? d.uid ?? d.user_id ?? d.uuid ?? d.sub ?? d.player?.id ?? '';
+  const username = d.username ?? d.name ?? d.nickname ?? d.player?.name ?? d.email ?? '';
+  if (!id && !username) return null;
+  return {
+    id: String(id || username),
+    username: String(username || id),
+    email: d.email ? String(d.email) : null,
+    avatar: d.avatar ?? d.avatar_url ?? null,
+  };
+}
+
+export async function loadSession(ctx) {
+  const raw = parseCookies(ctx.req).prism_sid;
+  if (!raw) return;
+  const data = await verifySession(raw, secret(ctx));
+  if (!data?.sid || Number(data.exp) < nowSec()) return;
+  const row = await ctx.database.get(
+    'SELECT s.sid AS sess, u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.sid=? AND s.expires_at>?',
+    [data.sid, nowSec()]
+  );
+  if (!row || row.status !== 'active') return;
+  ctx.sid = data.sid;
+  ctx.user = row;
+}
+
+export function requireLogin(ctx) {
+  if (ctx.user) return null;
+  return ctx.redirect(`/login?next=${encodeURIComponent(ctx.url.pathname + ctx.url.search)}`);
+}
+
+export function requireAdmin(ctx) {
+  if (!ctx.user) return ctx.redirect(`/login?next=${encodeURIComponent(ctx.url.pathname + ctx.url.search)}`);
+  if (ctx.user.role !== 'admin') return ctx.text('403', 403);
+  return null;
+}
+
+export async function csrfToken(ctx) {
+  return await hmacHex(secret(ctx), `csrf:${ctx.sid || 'anon'}:${ctx.user?.id || 0}`);
+}
+
+export async function checkCsrf(ctx, token) {
+  if (!ctx.user) return false;
+  return constantTimeEqual(String(token || ''), await csrfToken(ctx));
+}
+
+function safeNext(v) {
+  const s = String(v || '');
+  return s.startsWith('/') && !s.startsWith('//') ? s : '/';
+}
+
+export async function upsertUser(ctx, provider, me) {
+  const ids = String(ctx.env.ADMIN_IDS || '').split(',').map(s => s.trim()).filter(Boolean);
+  const admin = ids.some(x => x === me.id || x === `${provider}:${me.id}`);
+  const ex = await ctx.database.get('SELECT * FROM users WHERE provider=? AND auth_id=?', [provider, me.id]);
+  if (ex) {
+    await ctx.database.run('UPDATE users SET username=?,email=?,avatar=?,last_login=? WHERE id=?', [me.username, me.email, me.avatar ? String(me.avatar) : null, nowSec(), ex.id]);
+    return ex.id;
+  }
+  const r = await ctx.database.run(
+    'INSERT INTO users(provider,auth_id,username,email,avatar,role,status,created_at,last_login) VALUES(?,?,?,?,?,?,?,?,?)',
+    [provider, me.id, me.username, me.email, me.avatar ? String(me.avatar) : null, admin ? 'admin' : 'user', 'active', nowSec(), nowSec()]
+  );
+  let uid = r?.meta?.last_row_id;
+  if (!uid) {
+    const u = await ctx.database.get('SELECT id FROM users WHERE provider=? AND auth_id=?', [provider, me.id]);
+    uid = u?.id;
+  }
+  return uid;
+}
+
+export async function createSession(ctx, uid) {
+  const sid = randomHex(24);
+  const exp = nowSec() + 30 * DAY;
+  await ctx.database.run('INSERT INTO sessions(sid,user_id,expires_at,created_at) VALUES(?,?,?,?)', [sid, uid, exp, nowSec()]);
+  ctx.setCookie('prism_sid', await signSession({ sid, exp }, secret(ctx)), { maxAge: 30 * DAY });
+  ctx.sid = sid;
+}
+
+export async function begin(ctx) {
+  const provider = ctx.params.provider === 'littleskin' ? 'littleskin' : 'authlogin';
+  const state = randomHex(24);
+  await ctx.database.run('INSERT INTO oauth_states(state,provider,redirect_to,expires_at) VALUES(?,?,?,?)', [state, provider, safeNext(ctx.query.get('next')), nowSec() + 600]);
+  return ctx.redirect(authorizeUrl(ctx.env, provider, state));
+}
+
+export async function consumeState(ctx, provider, state) {
+  const row = await ctx.database.get('SELECT * FROM oauth_states WHERE state=?', [state]);
+  await ctx.database.run('DELETE FROM oauth_states WHERE state=?', [state]);
+  if (!row || row.provider !== provider || Number(row.expires_at) < nowSec() || !constantTimeEqual(String(row.state), String(state))) return null;
+  return row;
+}
+
+export async function finishLogin(ctx, provider, code, state, fallback = '/') {
+  const row = await consumeState(ctx, provider, state);
+  if (!row) throw new Error('state_invalid');
+  const tok = await exchangeCode(ctx.env, provider, code);
+  const me = await fetchProfile(ctx.env, provider, tok.access_token);
+  if (!me) throw new Error('profile_failed');
+  const uid = await upsertUser(ctx, provider, me);
+  await createSession(ctx, uid);
+  await audit(ctx, `login:${provider}`, me.username);
+  return safeNext(row.redirect_to || fallback);
+}
+
+export async function callback(ctx) {
+  const provider = ctx.params.provider === 'littleskin' || ctx.query.get('provider') === 'littleskin' ? 'littleskin' : 'authlogin';
+  const code = ctx.query.get('code');
+  const state = ctx.query.get('state');
+  if (ctx.query.get('error') || !code || !state) return ctx.redirect('/login?error=denied');
+  try {
+    return ctx.redirect(await finishLogin(ctx, provider, code, state));
+  } catch (e) {
+    return ctx.redirect(`/login?error=${encodeURIComponent(e.message || 'login_failed')}`);
+  }
+}
+
+export async function internalCode(ctx) {
+  if (ctx.env.INTERNAL_TOKEN && ctx.req.headers.get('x-internal-token') !== ctx.env.INTERNAL_TOKEN) return ctx.json({ ok: false, error: 'forbidden' }, 403);
+  const body = await ctx.req.json().catch(() => ({}));
+  const provider = body.provider === 'littleskin' ? 'littleskin' : 'authlogin';
+  if (!body.code || !body.state) return ctx.json({ ok: false, error: 'missing_code' }, 400);
+  try {
+    const next = await finishLogin(ctx, provider, body.code, body.state, body.next);
+    return ctx.json({ ok: true, next });
+  } catch (e) {
+    return ctx.json({ ok: false, error: e.message }, 400);
+  }
+}
+
+export async function logout(ctx) {
+  if (ctx.sid) await ctx.database.run('DELETE FROM sessions WHERE sid=?', [ctx.sid]);
+  ctx.clearCookie('prism_sid');
+  return ctx.redirect('/');
+}
+
+export function loginErrorText(code) {
+  const map = { denied: '授权已取消', state_invalid: '登录状态已过期，请重试', token_failed: '令牌换取失败', profile_failed: '用户信息获取失败' };
+  return esc(map[String(code)] || (code ? '登录失败，请重试' : ''));
+}

@@ -1,0 +1,6 @@
+node_modules/
+.dev.vars
+.secrets
+wrangler.toml.bak
+*.log
+.DS_Store

@@ -1,0 +1,101 @@
+import { jparse } from './core.js';
+import { categories } from './db.js';
+import { modrinthSearch, curseforgeSearch, modrinthTags, curseforgeCategories } from './external.js';
+
+export async function modCategories(ctx) {
+  const [local, tags, cf] = await Promise.all([
+    categories(ctx, 'mod'), modrinthTags(ctx.env), curseforgeCategories(ctx.env),
+  ]);
+  const fallback = ['1.21.4', '1.21.1', '1.20.6', '1.20.4', '1.20.1', '1.19.4', '1.19.2', '1.18.2', '1.16.5', '1.12.2', '1.7.10'];
+  return {
+    local, modrinth: tags.categories || [], curseforge: cf || [],
+    loaders: ['forge', 'fabric', 'quilt', 'neoforge', 'bukkit', 'spigot', 'paper'],
+    versions: [...new Set([...(tags.versions || []).slice(0, 40), ...fallback])].slice(0, 50),
+  };
+}
+
+function localItem(m) {
+  return {
+    source: 'local', id: m.id, slug: m.slug, title: m.title, summary: m.summary,
+    icon: m.icon_url, downloads: m.downloads, categories: m.cat_name ? [m.cat_name] : [],
+    versions: jparse(m.mc_versions, []), loaders: jparse(m.loaders, []),
+    updated: m.updated_at, author: m.username, featured: m.featured,
+  };
+}
+
+export async function aggregateSearch(ctx, o = {}) {
+  const size = Math.min(50, Math.max(1, Number(o.limit || 20)));
+  const page = Math.max(1, Number(o.page || 1));
+  const offset = (page - 1) * size;
+  const src = o.source || 'local';
+  const items = [];
+  let total = 0;
+  if (src === 'local' || src === 'all') {
+    const w = ["m.status='approved'"], b = [];
+    if (o.q) { w.push('(m.title LIKE ? OR m.summary LIKE ? OR m.tags LIKE ?)'); const q = `%${o.q}%`; b.push(q, q, q); }
+    if (o.category) { w.push('(c.slug=? OR c.name=?)'); b.push(o.category, o.category); }
+    const safe = v => /^[A-Za-z0-9._+\- ]{1,40}$/.test(String(v || ''));
+    if (o.loader && safe(o.loader)) { w.push('m.loaders LIKE ?'); b.push(`%"${o.loader}"%`); }
+    if (o.version && safe(o.version)) { w.push('m.mc_versions LIKE ?'); b.push(`%"${o.version}"%`); }
+    const where = w.join(' AND ');
+    const order = { downloads: 'm.downloads DESC', newest: 'm.created_at DESC', updated: 'm.updated_at DESC', follows: 'm.downloads DESC', relevance: 'm.featured DESC, m.created_at DESC' }[o.index] || 'm.featured DESC, m.created_at DESC';
+    const c = await ctx.database.get(`SELECT COUNT(*) AS n FROM mods m LEFT JOIN categories c ON c.id=m.category_id WHERE ${where}`, b);
+    const rows = await ctx.database.all(
+      `SELECT m.*, u.username, c.name AS cat_name FROM mods m LEFT JOIN users u ON u.id=m.user_id LEFT JOIN categories c ON c.id=m.category_id WHERE ${where} ORDER BY ${order} LIMIT ? OFFSET ?`,
+      [...b, size, offset]
+    );
+    total = Number(c?.n || 0);
+    items.push(...rows.map(localItem));
+  }
+  const extLimit = src === 'all' ? Math.min(8, size) : size;
+  const extOffset = src === 'all' ? 0 : offset;
+  const eo = { q: o.q, category: o.category, loader: o.loader, version: o.version, limit: extLimit, offset: extOffset, index: o.index };
+  let extTotal = 0;
+  if (src === 'modrinth' || src === 'all') {
+    const r = await modrinthSearch(ctx.env, eo);
+    items.push(...r.items);
+    extTotal += r.total;
+  }
+  if (src === 'curseforge' || src === 'all') {
+    const r = await curseforgeSearch(ctx.env, eo);
+    items.push(...r.items);
+    extTotal += r.total;
+  }
+  if (src !== 'local') total = src === 'all' ? total + extTotal : extTotal;
+  return { items, total, page, size, pages: Math.max(1, Math.ceil(total / size)) };
+}
+
+export async function skinSearch(ctx, o = {}) {
+  const size = Math.min(50, Math.max(1, Number(o.limit || 24)));
+  const page = Math.max(1, Number(o.page || 1));
+  const offset = (page - 1) * size;
+  const w = ["s.status='approved'"], b = [];
+  if (o.q) { w.push('(s.title LIKE ? OR s.description LIKE ?)'); const q = `%${o.q}%`; b.push(q, q); }
+  if (o.category) { w.push('(c.slug=? OR c.name=?)'); b.push(o.category, o.category); }
+  if (o.variant) { w.push('s.variant=?'); b.push(o.variant); }
+  const where = w.join(' AND ');
+  const c = await ctx.database.get(`SELECT COUNT(*) AS n FROM skins s LEFT JOIN categories c ON c.id=s.category_id WHERE ${where}`, b);
+  const rows = await ctx.database.all(
+    `SELECT s.*, u.username, c.name AS cat_name FROM skins s LEFT JOIN users u ON u.id=s.user_id LEFT JOIN categories c ON c.id=s.category_id WHERE ${where} ORDER BY s.featured DESC, s.created_at DESC LIMIT ? OFFSET ?`,
+    [...b, size, offset]
+  );
+  const total = Number(c?.n || 0);
+  return { items: rows, total, page, size, pages: Math.max(1, Math.ceil(total / size)) };
+}
+
+export async function forumList(ctx, o = {}) {
+  const size = Math.min(50, Math.max(1, Number(o.limit || 20)));
+  const page = Math.max(1, Number(o.page || 1));
+  const offset = (page - 1) * size;
+  const w = ["p.status='published'"], b = [];
+  if (o.q) { w.push('(p.title LIKE ? OR p.content LIKE ?)'); const q = `%${o.q}%`; b.push(q, q); }
+  if (o.category) { w.push('(c.slug=? OR c.name=?)'); b.push(o.category, o.category); }
+  const where = w.join(' AND ');
+  const c = await ctx.database.get(`SELECT COUNT(*) AS n FROM posts p LEFT JOIN categories c ON c.id=p.category_id WHERE ${where}`, b);
+  const rows = await ctx.database.all(
+    `SELECT p.*, u.username, u.avatar, c.name AS cat_name FROM posts p LEFT JOIN users u ON u.id=p.user_id LEFT JOIN categories c ON c.id=p.category_id WHERE ${where} ORDER BY p.pinned DESC, p.created_at DESC LIMIT ? OFFSET ?`,
+    [...b, size, offset]
+  );
+  const total = Number(c?.n || 0);
+  return { items: rows, total, page, size, pages: Math.max(1, Math.ceil(total / size)) };
+}

@@ -1,0 +1,25 @@
+name = "prism"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+BASE_URL = "https://prism.example.workers.dev"
+AUTH_ORIGIN = "https://auth.ffurry.cc.cd"
+AUTH_CLIENT_ID = "al_284832b3e87fc087c388"
+AUTH_SCOPE = "profile email user"
+LITTLESKIN_ORIGIN = "https://littleskin.cn"
+LITTLESKIN_CLIENT_ID = "1802"
+LITTLESKIN_SCOPE = "User.Read"
+LITTLESKIN_API_BASE = "https://littleskin.cn"
+MODRINTH_API_BASE = "https://api.modrinth.com/v2"
+CURSEFORGE_API_BASE = "https://api.curseforge.com/v1"
+CURSEFORGE_GAME_ID = "432"
+CURSEFORGE_CLASS_ID = "6"
+UPLOAD_MAX_MOD = "268435456"
+UPLOAD_MAX_SKIN = "5242880"
+CACHE_TTL = "600"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "xfan-db"
+database_id = "00000000-0000-0000-0000-000000000000"
