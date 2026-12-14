@@ -25,9 +25,11 @@ function localItem(m) {
 
 export async function aggregateSearch(ctx, o = {}) {
   const size = Math.min(50, Math.max(1, Number(o.limit || 20)));
-  const page = Math.max(1, Number(o.page || 1));
+  const page = Math.max(1, Number(o.page || o.group || 1));
   const offset = (page - 1) * size;
   const src = o.source || 'local';
+  const sortIndex = ({ hot: 'downloads', new: 'newest', mix: 'relevance' })[o.sort] || 'relevance';
+  const effIndex = o.index && o.index !== 'relevance' ? o.index : sortIndex;
   const items = [];
   let total = 0;
   if (src === 'local' || src === 'all') {
@@ -38,7 +40,7 @@ export async function aggregateSearch(ctx, o = {}) {
     if (o.loader && safe(o.loader)) { w.push('m.loaders LIKE ?'); b.push(`%"${o.loader}"%`); }
     if (o.version && safe(o.version)) { w.push('m.mc_versions LIKE ?'); b.push(`%"${o.version}"%`); }
     const where = w.join(' AND ');
-    const order = { downloads: 'm.downloads DESC', newest: 'm.created_at DESC', updated: 'm.updated_at DESC', follows: 'm.downloads DESC', relevance: 'm.featured DESC, m.created_at DESC' }[o.index] || 'm.featured DESC, m.created_at DESC';
+    const order = { downloads: 'm.downloads DESC', newest: 'm.created_at DESC', updated: 'm.updated_at DESC', follows: 'm.downloads DESC', relevance: 'm.featured DESC, m.created_at DESC' }[effIndex] || 'm.featured DESC, m.created_at DESC';
     const c = await ctx.database.get(`SELECT COUNT(*) AS n FROM mods m LEFT JOIN categories c ON c.id=m.category_id WHERE ${where}`, b);
     const rows = await ctx.database.all(
       `SELECT m.*, u.username, c.name AS cat_name FROM mods m LEFT JOIN users u ON u.id=m.user_id LEFT JOIN categories c ON c.id=m.category_id WHERE ${where} ORDER BY ${order} LIMIT ? OFFSET ?`,
@@ -49,7 +51,7 @@ export async function aggregateSearch(ctx, o = {}) {
   }
   const extLimit = src === 'all' ? Math.min(8, size) : size;
   const extOffset = src === 'all' ? 0 : offset;
-  const eo = { q: o.q, category: o.category, loader: o.loader, version: o.version, limit: extLimit, offset: extOffset, index: o.index };
+  const eo = { q: o.q, category: o.category, loader: o.loader, version: o.version, limit: extLimit, offset: extOffset, index: effIndex };
   let extTotal = 0;
   if (src === 'modrinth' || src === 'all') {
     const r = await modrinthSearch(ctx.env, eo);

@@ -31,6 +31,7 @@ r.get('/mods/external/:source/:id', pages.externalDetail);
 r.get('/mods/:slug', pages.modsDetail);
 r.get('/skins', pages.skinsIndex);
 r.get('/skins/publish', guard(pages.skinsPublish));
+r.get('/skins/ls/:name', pages.littleSkinDetail);
 r.get('/skins/:slug', pages.skinsDetail);
 r.get('/d/mod/:fileId', api.downloadMod);
 r.get('/d/skin/:id', api.downloadSkin);

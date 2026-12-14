@@ -3,7 +3,7 @@ main = "src/index.js"
 compatibility_date = "2026-12-01"
 
 [vars]
-BASE_URL = "https://comm.ffurry.cc.cd"
+BASE_URL = "https://prism.example.workers.dev"
 AUTH_ORIGIN = "https://auth.ffurry.cc.cd"
 AUTH_CLIENT_ID = "al_284832b3e87fc087c388"
 AUTH_SCOPE = "profile email user"
@@ -21,5 +21,5 @@ CACHE_TTL = "600"
 
 [[d1_databases]]
 binding = "DB"
-database_name = "xfan-db"
-database_id = "16150e56-2b1c-4be3-bb36-e0b699fafd6c"
+database_name = "prism-db"
+database_id = "00000000-0000-0000-0000-000000000000"

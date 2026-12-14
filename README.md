@@ -1,6 +1,6 @@
 # Prism MC
 
-单 Worker 的 Minecraft 社区：论坛发帖、模组库（Modrinth / CurseForge / 本地上传）、皮肤库（S3 上传 / LittleSkin API）、双 OAuth 登录、完整后台。Cloudflare Workers + D1 + 任意 S3 兼容存储桶，无需 R2 与 Pages。
+单 Worker 的 Minecraft 社区：论坛发帖、模组库（Modrinth / CurseForge / 本地上传）、皮肤库（S3 上传 / LittleSkin API 实时拉取）、双 OAuth 登录、分级后台。Cloudflare Workers + D1 + 任意 S3 兼容存储桶，无需 R2 与 Pages。
 
 ## 部署
 
@@ -8,7 +8,7 @@
 ./deploy.sh
 ```
 
-脚本会创建 D1、执行 `schema.sql`、写入 secrets、首次部署后回写 `BASE_URL` 再部署一次。`.secrets` 内含会话与加密主密钥，`deploy.sh` 内含 OAuth 密钥，二者均不要提交到公开仓库。
+脚本会创建 D1、执行 `schema.sql`、写入 secrets、首次部署后回写 `BASE_URL` 再部署一次。`.secrets` 内含会话与加密主密钥，`deploy.sh` 内含 OAuth 密钥，二者均不要提交到公开仓库。脚本对旧库自动执行 `ALTER TABLE mods ADD COLUMN environment`，可平滑升级。
 
 手动部署时：
 
@@ -32,27 +32,37 @@ npx wrangler deploy
 - `https://<你的域名>/auth/callback/authlogin`
 - `https://<你的域名>/auth/callback/littleskin`
 
-`ADMIN_IDS` 填外部账号 ID（逗号分隔，可带 `authlogin:` / `littleskin:` 前缀），首次登录后即为管理员；也可在后台用户管理里改角色。
+## 角色与后台
+
+- **站长**：固定为 `users.id = 1`，唯一且不可在后台修改角色。拥有完整后台：概览、待审审核、用户、分类、帖子、模组、皮肤、存储桶、站点设置、审计日志。可把其他用户设为管理员。
+- **管理员**：`/admin` 只显示「待审审核」，仅能通过或拒绝内容，无任何其它修改入口。
+- 站长与管理员发布的帖子、模组、皮肤自动通过，不进入审核队列；普通用户发布的内容进入待审。
+- `ADMIN_IDS` 仍可用于把指定外部账号 ID 提升为管理员（每次登录重新判定，只提升不降级）。
 
 ## 存储桶
 
 后台「存储桶」可添加任意数量的 S3 兼容桶，分别用于模组与皮肤，可设默认桶。密钥以 AES-GCM 加密后存 D1。`public_base_url` 填写桶的公开 CDN 域名后，下载为真正直链；留空则自动签发有时效的预签名 URL。上传统一走预签名 PUT，文件不经过 Worker。
 
+## 页面与交互
+
+- 左侧固定导航栏，右上角为亮暗切换按钮与头像，中间显示当前页名。
+- 站内浏览走局部更新（请求头 `x-prism-frag: 1` 只返回内容片段），不整页刷新。
+- Three.js 粒子背景：平时分散，局部加载时粒子整体收拢、间隙变小并旋转，形成加载态。
+- 首页每页 20 张帖子卡片，支持综合 / 热度 / 最新排序与上一组 / 下一组切换。
+- 模组库默认展示 20 个推荐项，卡片为图标一行的紧凑行式；详情页按「MC 版本 + 加载器」折叠分组，展开显示该组最新版，并展示支持版本、客户端/服务端、加载器与核心类型。
+- 皮肤库数据实时拉取自 LittleSkin API，本站不转存。后台「站点设置」的 `littleskin_players` 填写逗号分隔玩家名即可加入拉取名单；也可在发布页登记玩家名或材质 ID。支持下载与直链。
+
 ## 接口
 
-- `GET /api/mods/search?source=local|modrinth|curseforge|all&q=&category=&loader=&version=&page=`
+- `GET /api/mods/search?source=local|modrinth|curseforge|all&q=&category=&loader=&version=&index=&page=`
 - `GET /api/mods/categories`
 - `GET /api/skins/search`
 - `GET /api/external/:source/:id`
-- `POST /api/uploads/presign`、`POST /api/mods`、`POST /api/mods/:id/files`、`POST /api/skins`
+- `POST /api/uploads/presign`、`POST /api/mods`、`POST /api/mods/:id/files`、`POST /api/skins`、`POST /api/skins/littleskin`、`POST /api/external/import`
 - `GET /d/mod/:fileId`、`GET /d/skin/:id`
-- `GET /api/littleskin/skin/:name`、`/api/littleskin/raw/:id`、`/api/littleskin/textures/:hash`、`/api/littleskin/csl/:name`
+- `GET /api/littleskin/:type/:value`（type: skin/cape/raw/textures/csl）
 - `GET /textures/:hash`、`/raw/:id.png`、`/skin/:name.png`、`/cape/:name.png`、`/csl/:name.json`、`/api/yggdrasil`
 - `POST /internal/oauth/code`（供 service binding 调用）
-
-## 后台
-
-`/admin`：概览、用户、分类、帖子、模组、皮肤、存储桶、站点设置、审计日志。所有写操作带 CSRF 校验与审计记录。
 
 ## Service Binding
 

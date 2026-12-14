@@ -9,6 +9,7 @@ DBID=$(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=
 [ -n "$DBID" ] || { echo "d1 id missing"; exit 1; }
 sed -i "s|database_id = \".*\"|database_id = \"$DBID\"|" wrangler.toml
 "${W[@]}" d1 execute prism-db --remote --file=./schema.sql
+"${W[@]}" d1 execute prism-db --remote --command "ALTER TABLE mods ADD COLUMN environment TEXT NOT NULL DEFAULT 'both'" >/dev/null 2>&1 || true
 
 if [ ! -f .secrets ]; then
   printf 'SESSION_SECRET=%s\nMASTER_KEY=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > .secrets

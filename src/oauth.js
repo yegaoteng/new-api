@@ -102,7 +102,16 @@ export async function loadSession(ctx) {
   );
   if (!row || row.status !== 'active') return;
   ctx.sid = data.sid;
+  if (row.id === 1) row.role = 'owner';
   ctx.user = row;
+}
+
+export function isOwner(ctx) {
+  return !!ctx.user && (ctx.user.role === 'owner' || ctx.user.id === 1);
+}
+
+export function isAdmin(ctx) {
+  return !!ctx.user && (isOwner(ctx) || ctx.user.role === 'admin');
 }
 
 export function requireLogin(ctx) {
@@ -112,7 +121,7 @@ export function requireLogin(ctx) {
 
 export function requireAdmin(ctx) {
   if (!ctx.user) return ctx.redirect(`/login?next=${encodeURIComponent(ctx.url.pathname + ctx.url.search)}`);
-  if (ctx.user.role !== 'admin') return ctx.text('403', 403);
+  if (!isAdmin(ctx)) return ctx.text('403', 403);
   return null;
 }
 
@@ -135,7 +144,7 @@ export async function upsertUser(ctx, provider, me) {
   const admin = ids.some(x => x === me.id || x === `${provider}:${me.id}`);
   const ex = await ctx.database.get('SELECT * FROM users WHERE provider=? AND auth_id=?', [provider, me.id]);
   if (ex) {
-    await ctx.database.run('UPDATE users SET username=?,email=?,avatar=?,last_login=? WHERE id=?', [me.username, me.email, me.avatar ? String(me.avatar) : null, nowSec(), ex.id]);
+    await ctx.database.run('UPDATE users SET username=?,email=?,avatar=?,last_login=?,role=CASE WHEN ?=1 THEN \'admin\' ELSE role END WHERE id=?', [me.username, me.email, me.avatar ? String(me.avatar) : null, nowSec(), admin ? 1 : 0, ex.id]);
     return ex.id;
   }
   const r = await ctx.database.run(

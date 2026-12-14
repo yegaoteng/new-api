@@ -104,6 +104,7 @@ export function createCtx(req, env, url) {
   const cookieJar = [];
   const ctx = {
     req, env, url, params: {}, query: url.searchParams,
+    frag: req.headers.get('x-prism-frag') === '1' || url.searchParams.get('frag') === '1',
     headers: new Headers(), cookieJar, database: db(env),
     user: null, sid: null,
     setCookie(name, value, opts = {}) {

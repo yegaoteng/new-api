@@ -1,8 +1,8 @@
 import { readBody, nowSec } from './core.js';
 import { audit } from './db.js';
-import { checkCsrf } from './oauth.js';
+import { checkCsrf, isAdmin } from './oauth.js';
 import { randomHex, sha256Hex } from './crypto.js';
-import { presignUpload, getBucket, publicUrl, putObject, objectKey } from './s3.js';
+import { presignUpload, getBucket, publicUrl } from './s3.js';
 import { aggregateSearch, modCategories, skinSearch } from './search.js';
 import {
   modrinthProject, modrinthVersions, curseforgeMod, curseforgeFiles,
@@ -70,10 +70,11 @@ export async function createPost(ctx) {
   const title = String(b.title || '').trim().slice(0, 120);
   const content = String(b.content || '').trim().slice(0, 20000);
   if (!title || !content) return fail(ctx, 'missing_fields');
-  const r = await ctx.database.run('INSERT INTO posts(user_id,category_id,title,content,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)', [ctx.user.id, Number(b.category_id) || null, title, content, 'published', nowSec(), nowSec()]);
+  const status = isAdmin(ctx) ? 'published' : 'pending';
+  const r = await ctx.database.run('INSERT INTO posts(user_id,category_id,title,content,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)', [ctx.user.id, Number(b.category_id) || null, title, content, status, nowSec(), nowSec()]);
   const id = r?.meta?.last_row_id;
   await audit(ctx, 'post:create', title);
-  return ctx.json({ ok: true, url: `/forum/${id}` });
+  return ctx.json({ ok: true, url: `/forum/${id}`, status });
 }
 
 export async function createComment(ctx) {
@@ -99,12 +100,12 @@ export async function createMod(ctx) {
   if (!key.startsWith('mods/') || key.includes('..')) return fail(ctx, 'invalid_key');
   const bucket = await getBucket(ctx, Number(b.bucket_id_hidden || b.bucket_id || 0), 'mod');
   if (!bucket) return fail(ctx, 'bucket_missing');
-  const status = ctx.settings?.mod_auto_approve === '1' || ctx.user.role === 'admin' ? 'approved' : 'pending';
+  const status = ctx.settings?.mod_auto_approve === '1' || isAdmin(ctx) ? 'approved' : 'pending';
   const slug = await uniqueSlug(ctx, 'mods', slugify(b.slug || title));
   const t = nowSec();
   const r = await ctx.database.run(
-    'INSERT INTO mods(slug,title,summary,body,user_id,category_id,icon_url,source,external_id,loaders,mc_versions,tags,downloads,status,featured,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-    [slug, title, String(b.summary || '').slice(0, 300), String(b.body || '').slice(0, 30000), ctx.user.id, Number(b.category_id) || null, '', 'upload', null, JSON.stringify(splitList(b.loaders)), JSON.stringify(splitList(b.mc_versions)), '[]', 0, status, 0, t, t]
+    'INSERT INTO mods(slug,title,summary,body,user_id,category_id,icon_url,source,external_id,loaders,mc_versions,tags,environment,downloads,status,featured,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    [slug, title, String(b.summary || '').slice(0, 300), String(b.body || '').slice(0, 30000), ctx.user.id, Number(b.category_id) || null, '', 'upload', null, JSON.stringify(splitList(b.loaders)), JSON.stringify(splitList(b.mc_versions)), '[]', ['both', 'client', 'server'].includes(b.environment) ? b.environment : 'both', 0, status, 0, t, t]
   );
   const modId = r?.meta?.last_row_id;
   const direct = bucket.public_base_url ? await publicUrl(ctx, bucket, key) : '';
@@ -122,7 +123,7 @@ export async function addModFile(ctx) {
   if (g) return g;
   const m = await ctx.database.get('SELECT * FROM mods WHERE id=?', [Number(ctx.params.id)]);
   if (!m) return fail(ctx, 'not_found', 404);
-  if (m.user_id !== ctx.user.id && ctx.user.role !== 'admin') return fail(ctx, 'forbidden', 403);
+  if (m.user_id !== ctx.user.id && !isAdmin(ctx)) return fail(ctx, 'forbidden', 403);
   const key = String(b.object_key || '');
   if (!key) return fail(ctx, 'missing_fields');
   if (!key.startsWith('mods/') || key.includes('..')) return fail(ctx, 'invalid_key');
@@ -147,7 +148,7 @@ export async function createSkin(ctx) {
   if (!key.startsWith('skins/') || key.includes('..')) return fail(ctx, 'invalid_key');
   const bucket = await getBucket(ctx, Number(b.bucket_id_hidden || b.bucket_id || 0), 'skin');
   if (!bucket) return fail(ctx, 'bucket_missing');
-  const status = ctx.settings?.skin_auto_approve === '1' || ctx.user.role === 'admin' ? 'approved' : 'pending';
+  const status = ctx.settings?.skin_auto_approve === '1' || isAdmin(ctx) ? 'approved' : 'pending';
   const slug = await uniqueSlug(ctx, 'skins', slugify(b.slug || title));
   const hash = String(b.hash || b.sha512 || '').slice(0, 40) || randomHex(16);
   const direct = bucket.public_base_url ? await publicUrl(ctx, bucket, key) : '';
@@ -172,20 +173,16 @@ export async function importLittleSkin(ctx) {
   const buf = await res.arrayBuffer();
   const magic = new Uint8Array(buf.slice(0, 8));
   if (magic[0] !== 137 || magic[1] !== 80 || magic[2] !== 78 || magic[3] !== 71) return fail(ctx, 'invalid_png');
-  const bucket = await getBucket(ctx, Number(b.bucket_id_hidden || b.bucket_id || 0), 'skin');
-  if (!bucket) return fail(ctx, 'bucket_missing');
   const hash = (await sha256Hex(buf)).slice(0, 32);
-  const key = objectKey('skin', `${id || name}.png`, hash);
-  await putObject(ctx, bucket, key, buf, 'image/png');
   const title = id ? `LittleSkin #${id}` : name;
   const slug = await uniqueSlug(ctx, 'skins', slugify(`ls-${id || name}`));
-  const status = ctx.settings?.skin_auto_approve === '1' || ctx.user.role === 'admin' ? 'approved' : 'pending';
-  const direct = bucket.public_base_url ? await publicUrl(ctx, bucket, key) : '';
+  const status = ctx.settings?.skin_auto_approve === '1' || isAdmin(ctx) ? 'approved' : 'pending';
+  const ref = id || name;
   await ctx.database.run(
     'INSERT INTO skins(slug,title,description,user_id,category_id,variant,hash,bucket_id,object_key,direct_url,external_hash,source,downloads,status,featured,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-    [slug, title, `由 LittleSkin API 导入（${type}）`, ctx.user.id, null, 'classic', hash, bucket.id, key, direct, id || name, 'littleskin', 0, status, 0, nowSec()]
+    [slug, title, `实时拉取自 LittleSkin API（${type}），本站不转存`, ctx.user.id, null, 'classic', hash, null, null, littleskinUrl(ctx.env, type, ref), ref, 'littleskin', 0, status, 0, nowSec()]
   );
-  await audit(ctx, 'skin:littleskin', `${slug} ${key}`);
+  await audit(ctx, 'skin:littleskin', `${slug} ${ref}`);
   return ctx.json({ ok: true, url: `/skins/${encodeURIComponent(slug)}` });
 }
 
@@ -202,7 +199,7 @@ export async function importExternal(ctx) {
   if (!p) return fail(ctx, 'external_not_found');
   const files = source === 'modrinth' ? await modrinthVersions(ctx.env, id) : await curseforgeFiles(ctx.env, id);
   const slug = await uniqueSlug(ctx, 'mods', slugify(p.slug || p.title));
-  const status = ctx.settings?.mod_auto_approve === '1' || ctx.user.role === 'admin' ? 'approved' : 'pending';
+  const status = ctx.settings?.mod_auto_approve === '1' || isAdmin(ctx) ? 'approved' : 'pending';
   const t = nowSec();
   const r = await ctx.database.run(
     'INSERT INTO mods(slug,title,summary,body,user_id,category_id,icon_url,source,external_id,loaders,mc_versions,tags,downloads,status,featured,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
@@ -258,7 +255,7 @@ async function bucketUrl(ctx, bucketId, kind, key) {
 export async function downloadMod(ctx) {
   const f = await ctx.database.get('SELECT f.*,m.status,m.user_id,m.title FROM mod_files f JOIN mods m ON m.id=f.mod_id WHERE f.id=?', [Number(ctx.params.fileId)]);
   if (!f) return ctx.text('404', 404);
-  if (f.status !== 'approved' && ctx.user?.role !== 'admin' && ctx.user?.id !== f.user_id) return ctx.text('403', 403);
+  if (f.status !== 'approved' && !isAdmin(ctx) && ctx.user?.id !== f.user_id) return ctx.text('403', 403);
   let url = f.external_url || f.direct_url || await bucketUrl(ctx, f.bucket_id, 'mod', f.object_key);
   if (!url) return ctx.text('404', 404);
   await ctx.database.run('UPDATE mod_files SET downloads=downloads+1 WHERE id=?', [f.id]);
@@ -271,7 +268,7 @@ export async function downloadMod(ctx) {
 export async function downloadSkin(ctx) {
   const x = await ctx.database.get('SELECT * FROM skins WHERE id=?', [Number(ctx.params.id)]);
   if (!x) return ctx.text('404', 404);
-  if (x.status !== 'approved' && ctx.user?.role !== 'admin' && ctx.user?.id !== x.user_id) return ctx.text('403', 403);
+  if (x.status !== 'approved' && !isAdmin(ctx) && ctx.user?.id !== x.user_id) return ctx.text('403', 403);
   let url = x.direct_url || await bucketUrl(ctx, x.bucket_id, 'skin', x.object_key);
   if (!url && x.external_hash) url = littleskinUrl(ctx.env, x.source === 'littleskin' ? 'textures' : 'raw', x.external_hash);
   if (!url) return ctx.text('404', 404);
