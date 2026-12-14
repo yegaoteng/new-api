@@ -153,6 +153,7 @@ export function littleskinUrl(env, type, value) {
   if (type === 'skin') return `${b}/skin/${v}.png`;
   if (type === 'cape') return `${b}/cape/${v}.png`;
   if (type === 'raw') return `${b}/raw/${v}.png`;
+  if (type === 'preview') return `${b}/preview/${v}.png`;
   if (type === 'textures') return `${b}/textures/${v}`;
   if (type === 'csl') return `${b}/csl/${v}.json`;
   return null;
@@ -170,4 +171,32 @@ export async function littleskinTexture(env, type, value) {
   const url = littleskinUrl(env, type, value);
   if (!url) return null;
   return await fetch(url, { headers: { 'user-agent': 'PrismMC/1.0' } });
+}
+
+export function littleskinAvatar3d(env, tid, size = 256) {
+  const b = env.LITTLESKIN_API_BASE || 'https://littleskin.cn';
+  return `${b}/avatar/${encodeURIComponent(String(tid))}?3d&size=${size}`;
+}
+
+export async function littleskinFeatured(env, limit = 20, page = 1) {
+  const b = env.LITTLESKIN_API_BASE || 'https://littleskin.cn';
+  const p = new URLSearchParams({ filter: 'skin', uploader: '0', sort: 'likes', keyword: '', page: String(page) });
+  const d = await cached(`${b}/skinlib/data?${p}`, { headers: { 'user-agent': 'PrismMC/1.0', accept: 'application/json' } }, ttl(env) * 6);
+  const raw = Array.isArray(d) ? d : (d?.data || d?.items || d?.skins || []);
+  let list = [];
+  if (Array.isArray(raw)) {
+    list = raw.map(x => {
+      if (typeof x === 'object' && x) return { tid: String(x.tid ?? x.id ?? ''), name: String(x.name ?? x.title ?? ''), likes: Number(x.likes ?? 0) };
+      return null;
+    }).filter(x => x && /^\d+$/.test(x.tid));
+  }
+  if (!list.length && typeof d === 'object') {
+    const text = JSON.stringify(d);
+    const ids = [...text.matchAll(/"?tid'?\s*[:=]\s*"?(\d+)/g)].map(m => m[1]);
+    list = [...new Set(ids)].map(tid => ({ tid, name: '', likes: 0 }));
+  }
+  return list.slice(0, Math.max(1, Math.min(50, Number(limit) || 20))).map((x, i) => ({
+    tid: x.tid, name: x.name || `推荐皮肤 #${x.tid}`,
+    likes: x.likes, avatar3d: littleskinAvatar3d(env, x.tid),
+  }));
 }

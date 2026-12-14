@@ -40,6 +40,21 @@ a{color:inherit;text-decoration:none}a:hover{color:var(--brand2)}img{max-width:1
 .card h3{margin:0 0 7px;font-size:15px}.card p{color:var(--muted);margin:0 0 10px;font-size:13px}
 .thumb{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:12px;background:var(--surface2);margin-bottom:10px}
 .skinthumb{width:100%;aspect-ratio:1/1;object-fit:contain;image-rendering:pixelated;border-radius:12px;background:linear-gradient(160deg,rgba(139,124,255,.14),rgba(42,212,238,.08));margin-bottom:10px}
+.skingrid{grid-template-columns:repeat(2,1fr);gap:11px}
+.skincard{padding:11px}
+.skincard h3{font-size:13.5px;margin-bottom:6px}
+.skincard .btn-sm{padding:5px 9px;font-size:12px}
+.skin3d{position:relative;display:block;width:100%;aspect-ratio:1/1;border-radius:13px;overflow:hidden;background:radial-gradient(circle at 50% 40%,rgba(139,124,255,.20),rgba(42,212,238,.06) 60%,transparent 75%),var(--surface2);margin-bottom:10px;touch-action:pan-y}
+.skin3dimg,.skinthumb3d{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;image-rendering:pixelated;transition:opacity .25s}
+.skin3dcanvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.skin3dbadge{position:absolute;top:7px;right:7px;z-index:2;font-size:10px;font-weight:800;letter-spacing:.5px;color:#fff;background:rgba(139,124,255,.85);padding:2px 7px;border-radius:999px;pointer-events:none}
+.skin3dlg{max-width:280px;margin:0 auto;aspect-ratio:1/1}
+.filterfold{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);margin-bottom:16px;overflow:hidden}
+.filterfold>summary{cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 17px;font-size:13.5px;font-weight:650;list-style:none}
+.filterfold>summary::-webkit-details-marker{display:none}
+.filterfold>summary:after{content:'⌄';color:var(--muted);margin-left:2px}
+.filterfold[open]>summary:after{content:'⌃'}
+.filterfold .filters{margin:0;padding:4px 17px 17px}
 .row{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.between{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .muted{color:var(--muted)}.small{font-size:12.5px}.tiny{font-size:12px}.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;border:1px solid var(--line);background:var(--surface2);color:var(--text);padding:9px 15px;border-radius:11px;font-size:14px;font-weight:600;cursor:pointer;transition:.18s;white-space:nowrap}
@@ -77,6 +92,7 @@ details.fold{background:var(--surface);border:1px solid var(--line);border-radiu
 :root[data-loading=1] .loader{opacity:1}
 .spin{width:56px;height:56px;border-radius:50%;border:3px solid rgba(139,124,255,.18);border-top-color:var(--brand2);border-right-color:var(--brand);animation:spin .85s linear infinite;box-shadow:0 0 30px rgba(139,124,255,.25)}
 @keyframes spin{to{transform:rotate(360deg)}}
+@media(min-width:1200px){.skingrid{grid-template-columns:repeat(4,1fr);gap:14px}.skincard{padding:16px}}
 @media(max-width:1100px){.modfilters{grid-template-columns:repeat(4,1fr)}}
 @media(max-width:900px){:root[data-drawer=open] .drawer-scrim{opacity:1;pointer-events:auto}:root[data-drawer=open] .main{margin-left:0}.admin{grid-template-columns:1fr}.subnav{position:static;display:flex;overflow:auto;gap:4px}.subnav a{white-space:nowrap}.split{grid-template-columns:1fr}.g4,.g3,.statgrid{grid-template-columns:repeat(2,1fr)}.filters,.modfilters{grid-template-columns:1fr 1fr}.hero h1{font-size:26px}}
 @media(max-width:560px){.g2,.g3,.g4,.statgrid{grid-template-columns:1fr}.filters,.modfilters{grid-template-columns:1fr}.view{padding:18px 13px 60px}.hero{padding:22px}.topbar{padding:10px 13px}.topbar .crumb small{display:none}.modrow .mr .chip{display:none}}
@@ -109,10 +125,10 @@ a.classList.toggle('on',p==='/'?h==='/':(h!=='/'&&p.indexOf(h)===0));
 var busy=false;
 function nav(url,push){
 if(busy)return;busy=true;
-view.innerHTML='';r.setAttribute('data-loading','1');dispatch('prism-load-start');
+unmountSkins();view.innerHTML='';r.setAttribute('data-loading','1');dispatch('prism-load-start');
 if(innerWidth<=900)setDrawer('closed');
 fetch(url,{headers:{'x-prism-frag':'1'}}).then(function(res){return res.text().then(function(t){return{res:res,t:t}});}).then(function(o){
-view.innerHTML=o.t;
+view.innerHTML=o.t;observeSkins();
 var ti=o.res.headers.get('x-prism-title');if(ti&&crumb)crumb.innerHTML=decodeURIComponent(ti);
 if(push!==false)history.pushState({},'',url);
 setActive(url);scrollTo({top:0,behavior:'auto'});
@@ -135,6 +151,13 @@ var f=ev.target.closest('[data-confirm]');
 if(f&&!confirm(f.getAttribute('data-confirm')||'确定继续？'))ev.preventDefault();
 });
 addEventListener('popstate',function(){nav(location.pathname+location.search,false);});
+d.addEventListener('error',function(ev){
+var el=ev.target;
+if(!el||!el.matches||!el.matches('img.skinthumb3d')||el.dataset.fell)return;
+el.dataset.fell='1';
+var m=(el.getAttribute('src')||'').match(/\\/avatar\\/(\\d+)/);
+if(m)el.src='/api/littleskin/preview/'+m[1];
+},true);
 
 d.addEventListener('change',function(ev){
 var input=ev.target;
@@ -169,6 +192,51 @@ if(!j.ok){toast(j.error||'提交失败');if(btn)btn.disabled=false;return;}
 toast('发布成功');nav(j.url||'/me');
 }).catch(function(e){toast(e.message);if(btn)btn.disabled=false;});
 });
+var skinIO=null,skinViewers=[],SKIN_MAX=6;
+function unmountSkins(){
+skinViewers.forEach(function(o){try{o.v.dispose();}catch(e){}try{o.cv.remove();}catch(e){}});
+skinViewers=[];
+if(skinIO){skinIO.disconnect();skinIO=null;}
+}
+function dropSkin(el){
+var i=skinViewers.findIndex(function(o){return o.el===el;});
+if(i<0)return;
+var o=skinViewers[i];try{o.v.dispose();}catch(e){}try{o.cv.remove();}catch(e){}
+skinViewers.splice(i,1);delete el.dataset.mounted;
+if(el.img)el.img.style.opacity='1';
+}
+function mountSkin(el){
+if(el.dataset.mounted||skinViewers.length>=SKIN_MAX)return;
+var S=window.skinview3d;if(!S||!S.SkinViewer)return;
+el.dataset.mounted='1';
+var cv=d.createElement('canvas'),w=el.clientWidth||160,h=el.clientHeight||160;
+cv.className='skin3dcanvas';cv.width=w;cv.height=h;el.insertBefore(cv,el.firstChild);
+var img=el.querySelector('img');el.img=img;
+try{
+var v=new S.SkinViewer({canvas:cv,width:w,height:h});
+if(v.controls){v.controls.enableZoom=false;v.controls.enablePan=false;v.controls.enableDamping=true;}
+v.autoRotate=true;v.autoRotateSpeed=.55;
+skinViewers.push({el:el,cv:cv,v:v,img:img});
+Promise.resolve(v.loadSkin(el.dataset.tex)).then(function(){
+if(!el.isConnected)return dropSkin(el);
+if(img)img.style.opacity='0';
+}).catch(function(){dropSkin(el);});
+}catch(e){try{cv.remove();}catch(x){}delete el.dataset.mounted;}
+}
+function observeSkins(){
+if(!window.skinview3d||!window.IntersectionObserver)return;
+if(!skinIO)skinIO=new IntersectionObserver(function(es){
+es.forEach(function(e){if(e.isIntersecting)mountSkin(e.target);else dropSkin(e.target);});
+},{rootMargin:'100px'});
+d.querySelectorAll('.skin3d').forEach(function(el){skinIO.observe(el);});
+}
+addEventListener('resize',function(){
+skinViewers.forEach(function(o){
+var w=o.el.clientWidth||160,h=o.el.clientHeight||160;
+try{o.v.setSize(w,h);}catch(e){}
+});
+});
+observeSkins();addEventListener('load',observeSkins);
 window.prismNav=nav;
 })();
 `;
@@ -249,7 +317,7 @@ export async function layout(ctx, o = {}) {
 <aside class="sidebar"><a class="logo" href="/"><img class="logoimg" src="${LOGO}" alt=""><span>${esc(s.site_name || 'xfan mc')}</span></a><div class="group">导航</div>${navHtml}${staffNav}<div class="drawer-status">正在切换页面…</div><div class="foot">${esc(s.site_tagline || '')}<br>${esc(s.footer || '')}</div></aside>
 <div class="main"><header class="topbar"><div class="lead"><button class="btn btn-sm btn-ghost" data-drawer-toggle title="展开/收起侧栏">☰</button></div><div class="crumb">${esc(crumb)}</div><div class="actions"><button class="btn btn-sm btn-ghost" data-theme-toggle title="切换亮暗色">◐</button>${account}</div></header>
 <div class="view" id="view"><div class="view-in">${body}</div></div></div>
-<div class="loader"><div class="spin"></div></div><div class="toast"></div><script>${JS}</script><script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script><script>${THREE_INIT}</script></body></html>`;
+<div class="loader"><div class="spin"></div></div><div class="toast"></div><script src="https://cdn.jsdelivr.net/npm/skinview3d@3.4.1/bundles/skinview3d.min.js"></script><script>${JS}</script><script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script><script>${THREE_INIT}</script></body></html>`;
 }
 
 export function badge(text, tone = '') {

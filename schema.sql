@@ -169,7 +169,6 @@ INSERT OR IGNORE INTO settings(key, value) VALUES
 ('site_tagline','模组 · 皮肤 · 社区'),
 ('announcement','欢迎来到 xfan mc 社区，发帖、发布模组与皮肤，从下方开始探索。'),
 ('footer','Powered by Prism on Cloudflare Workers'),
-('littleskin_players',''),
 ('mod_auto_approve','0'),
 ('skin_auto_approve','0'),
 ('allow_comment','1'),

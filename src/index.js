@@ -43,6 +43,7 @@ r.get('/api/mods/categories', api.categoriesApi);
 r.get('/api/skins/search', api.skinSearchApi);
 r.get('/api/external/:source/:id', api.externalApi);
 r.get('/api/littleskin/:type/:value', api.littleskinApi);
+r.get('/tex/:kind/:ref', api.textureProxy);
 r.get('/api/yggdrasil', api.yggdrasilMeta);
 r.post('/api/uploads/presign', api.presign);
 r.post('/api/forum/posts', api.createPost);
@@ -50,7 +51,6 @@ r.post('/api/forum/comments', api.createComment);
 r.post('/api/mods', api.createMod);
 r.post('/api/mods/:id/files', api.addModFile);
 r.post('/api/skins', api.createSkin);
-r.post('/api/skins/littleskin', api.importLittleSkin);
 r.post('/api/external/import', api.importExternal);
 r.post('/internal/oauth/code', internalCode);
 

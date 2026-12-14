@@ -1,7 +1,7 @@
 import { readBody, nowSec } from './core.js';
 import { audit } from './db.js';
 import { checkCsrf, isAdmin } from './oauth.js';
-import { randomHex, sha256Hex } from './crypto.js';
+import { randomHex } from './crypto.js';
 import { presignUpload, getBucket, publicUrl } from './s3.js';
 import { aggregateSearch, modCategories, skinSearch } from './search.js';
 import {
@@ -160,32 +160,6 @@ export async function createSkin(ctx) {
   return ctx.json({ ok: true, url: `/skins/${encodeURIComponent(slug)}`, status });
 }
 
-export async function importLittleSkin(ctx) {
-  const b = await readBody(ctx);
-  const g = await gate(ctx, b);
-  if (g) return g;
-  const name = String(b.name || '').trim().slice(0, 64);
-  const id = String(b.id || '').trim().slice(0, 64);
-  if (!name && !id) return fail(ctx, 'missing_fields');
-  const type = id ? 'raw' : 'skin';
-  const res = await littleskinTexture(ctx.env, type, id || name);
-  if (!res || !res.ok) return fail(ctx, 'littleskin_fetch_failed');
-  const buf = await res.arrayBuffer();
-  const magic = new Uint8Array(buf.slice(0, 8));
-  if (magic[0] !== 137 || magic[1] !== 80 || magic[2] !== 78 || magic[3] !== 71) return fail(ctx, 'invalid_png');
-  const hash = (await sha256Hex(buf)).slice(0, 32);
-  const title = id ? `LittleSkin #${id}` : name;
-  const slug = await uniqueSlug(ctx, 'skins', slugify(`ls-${id || name}`));
-  const status = ctx.settings?.skin_auto_approve === '1' || isAdmin(ctx) ? 'approved' : 'pending';
-  const ref = id || name;
-  await ctx.database.run(
-    'INSERT INTO skins(slug,title,description,user_id,category_id,variant,hash,bucket_id,object_key,direct_url,external_hash,source,downloads,status,featured,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-    [slug, title, `实时拉取自 LittleSkin API（${type}），本站不转存`, ctx.user.id, null, 'classic', hash, null, null, littleskinUrl(ctx.env, type, ref), ref, 'littleskin', 0, status, 0, nowSec()]
-  );
-  await audit(ctx, 'skin:littleskin', `${slug} ${ref}`);
-  return ctx.json({ ok: true, url: `/skins/${encodeURIComponent(slug)}` });
-}
-
 export async function importExternal(ctx) {
   const b = await readBody(ctx);
   const g = await gate(ctx, b);
@@ -325,6 +299,25 @@ export async function compatCsl(ctx) {
 export async function yggdrasilMeta(ctx) {
   const b = baseUrl(ctx);
   return ctx.json({ serverName: ctx.settings?.site_name || 'xfan mc', apiRoot: `${b}/api/yggdrasil`, links: { homepage: b, register: `${b}/login` }, skinDomains: [new URL(b).hostname], meta: { serverName: ctx.settings?.site_name || 'xfan mc', implementationName: 'Prism', implementationVersion: '1.0' } });
+}
+
+export async function textureProxy(ctx) {
+  const { kind, ref } = ctx.params;
+  let res = null;
+  if (kind === 'local') {
+    const x = await ctx.database.get('SELECT * FROM skins WHERE id=?', [Number(ref)]);
+    if (!x) return ctx.text('404', 404);
+    const url = x.direct_url || await bucketUrl(ctx, x.bucket_id, 'skin', x.object_key) || littleskinUrl(ctx.env, 'raw', x.external_hash || x.id);
+    if (!url) return ctx.text('404', 404);
+    res = await fetch(url, { headers: { 'user-agent': 'PrismMC/1.0' } }).catch(() => null);
+  } else {
+    res = await littleskinTexture(ctx.env, 'raw', ref);
+    if (!res?.ok) res = await littleskinTexture(ctx.env, 'skin', ref);
+  }
+  if (!res?.ok) return ctx.text('404', 404);
+  const buf = await res.arrayBuffer();
+  const out = new Response(buf, { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=3600', 'access-control-allow-origin': '*' } });
+  return out;
 }
 
 export async function littleskinApi(ctx) {

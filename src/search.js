@@ -49,20 +49,25 @@ export async function aggregateSearch(ctx, o = {}) {
     total = Number(c?.n || 0);
     items.push(...rows.map(localItem));
   }
-  const extLimit = src === 'all' ? Math.min(8, size) : size;
-  const extOffset = src === 'all' ? 0 : offset;
-  const eo = { q: o.q, category: o.category, loader: o.loader, version: o.version, limit: extLimit, offset: extOffset, index: effIndex };
+  const extOffset = src === 'all' ? Math.floor(offset / 2) : offset;
+  const per = src === 'all' ? Math.max(4, Math.ceil(size / 2)) : size;
+  const eo = { q: o.q, category: o.category, loader: o.loader, version: o.version, index: effIndex };
   let extTotal = 0;
   if (src === 'modrinth' || src === 'all') {
-    const r = await modrinthSearch(ctx.env, eo);
+    const r = await modrinthSearch(ctx.env, { ...eo, limit: per, offset: extOffset });
     items.push(...r.items);
     extTotal += r.total;
   }
   if (src === 'curseforge' || src === 'all') {
-    const r = await curseforgeSearch(ctx.env, eo);
+    const r = await curseforgeSearch(ctx.env, { ...eo, limit: src === 'all' ? size - per : per, offset: extOffset });
     items.push(...r.items);
     extTotal += r.total;
   }
+  if (src === 'all' && items.length < size && !ctx.env.CURSEFORGE_API_KEY) {
+    const extra = await modrinthSearch(ctx.env, { ...eo, limit: size - items.length, offset: extOffset + per });
+    items.push(...extra.items.filter(x => !items.some(y => y.source === x.source && y.id === x.id)));
+  }
+  if (src === 'all' && items.length > size) items.splice(size);
   if (src !== 'local') total = src === 'all' ? total + extTotal : extTotal;
   return { items, total, page, size, pages: Math.max(1, Math.ceil(total / size)) };
 }

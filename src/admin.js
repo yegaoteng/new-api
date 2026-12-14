@@ -116,7 +116,6 @@ async function settingsPage(ctx, csrf) {
   const s = ctx.settings || {};
   const keys = [
     ['site_name', '站点名称'], ['site_tagline', '副标题'], ['announcement', '首页公告'], ['footer', '页脚'],
-    ['littleskin_players', 'LittleSkin 拉取名单（逗号分隔玩家名）'],
     ['mod_auto_approve', '模组免审核 (1/0)'], ['skin_auto_approve', '皮肤免审核 (1/0)'],
     ['allow_comment', '允许评论 (1/0)'], ['page_size', '每页数量'],
   ];
