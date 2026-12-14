@@ -324,7 +324,7 @@ export async function compatCsl(ctx) {
 
 export async function yggdrasilMeta(ctx) {
   const b = baseUrl(ctx);
-  return ctx.json({ serverName: ctx.settings?.site_name || 'Prism MC', apiRoot: `${b}/api/yggdrasil`, links: { homepage: b, register: `${b}/login` }, skinDomains: [new URL(b).hostname], meta: { serverName: ctx.settings?.site_name || 'Prism MC', implementationName: 'Prism', implementationVersion: '1.0' } });
+  return ctx.json({ serverName: ctx.settings?.site_name || 'xfan mc', apiRoot: `${b}/api/yggdrasil`, links: { homepage: b, register: `${b}/login` }, skinDomains: [new URL(b).hostname], meta: { serverName: ctx.settings?.site_name || 'xfan mc', implementationName: 'Prism', implementationVersion: '1.0' } });
 }
 
 export async function littleskinApi(ctx) {

@@ -56,12 +56,12 @@ export async function home(ctx) {
     [size, (group - 1) * size]
   );
   const s = ctx.settings || {};
-  const body = `<div class="between" style="margin-bottom:14px"><div><h1 style="margin:0;font-size:23px">${esc(s.site_name || 'Prism MC')}</h1><div class="muted small">${esc(s.site_tagline || '')} · 共 ${total} 篇帖子</div></div><a class="btn btn-primary btn-sm" href="/forum/new">发帖</a></div>
+  const body = `<div class="between" style="margin-bottom:14px"><div><h1 style="margin:0;font-size:23px">${esc(s.site_name || 'xfan mc')}</h1><div class="muted small">${esc(s.site_tagline || '')} · 共 ${total} 篇帖子</div></div><a class="btn btn-primary btn-sm" href="/forum/new">发帖</a></div>
 ${s.announcement ? `<div class="notice">📢 ${esc(s.announcement)}</div>` : ''}
 ${sortBar('/?', sort, SORTS)}
 <div class="grid g4">${rows.length ? rows.map(postCard).join('') : empty('还没有帖子，去发第一篇吧')}</div>
 ${groupNav(`/?sort=${sort}`, group, nGroups)}`;
-  return await page(ctx, { title: `${s.site_name || 'Prism MC'} · 首页`, crumb: '首页', activePath: '/', body });
+  return await page(ctx, { title: `${s.site_name || 'xfan mc'} · 首页`, crumb: '首页', activePath: '/', body });
 }
 
 export async function loginPage(ctx) {

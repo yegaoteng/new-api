@@ -4,12 +4,12 @@ cd "$(dirname "$0")"
 W=(npx wrangler)
 [ -d node_modules ] || npm install --silent
 
-DBJSON=$("${W[@]}" d1 create prism-db --json 2>/dev/null || "${W[@]}" d1 list --json)
-DBID=$(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);const a=Array.isArray(j)?j:[j];const d=a.find(x=>x.name==="prism-db"||x.database_name==="prism-db")||a[0];process.stdout.write(String(d.uuid||d.id||d.database_id||""))})' <<<"$DBJSON")
+DBJSON=$("${W[@]}" d1 create xfan-db --json 2>/dev/null || "${W[@]}" d1 list --json)
+DBID=$(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);const a=Array.isArray(j)?j:[j];const d=a.find(x=>x.name==="xfan-db"||x.database_name==="xfan-db")||a[0];process.stdout.write(String(d.uuid||d.id||d.database_id||""))})' <<<"$DBJSON")
 [ -n "$DBID" ] || { echo "d1 id missing"; exit 1; }
 sed -i "s|database_id = \".*\"|database_id = \"$DBID\"|" wrangler.toml
-"${W[@]}" d1 execute prism-db --remote --file=./schema.sql
-"${W[@]}" d1 execute prism-db --remote --command "ALTER TABLE mods ADD COLUMN environment TEXT NOT NULL DEFAULT 'both'" >/dev/null 2>&1 || true
+"${W[@]}" d1 execute xfan-db --remote --file=./schema.sql
+"${W[@]}" d1 execute xfan-db --remote --command "ALTER TABLE mods ADD COLUMN environment TEXT NOT NULL DEFAULT 'both'" >/dev/null 2>&1 || true
 
 if [ ! -f .secrets ]; then
   printf 'SESSION_SECRET=%s\nMASTER_KEY=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > .secrets
