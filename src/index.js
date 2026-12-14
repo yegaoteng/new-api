@@ -34,6 +34,7 @@ r.get('/skins/publish', guard(pages.skinsPublish));
 r.get('/skins/ls/:name', pages.littleSkinDetail);
 r.get('/skins/:slug', pages.skinsDetail);
 r.get('/d/mod/:fileId', api.downloadMod);
+r.get('/d/cf/:modId/:fileId', api.curseforgeDownload);
 r.get('/d/skin/:id', api.downloadSkin);
 
 r.get('/api/me', api.apiMe);

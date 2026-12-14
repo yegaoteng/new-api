@@ -133,13 +133,25 @@ export async function curseforgeMod(env, id) {
   };
 }
 
+export function cfCdnUrl(f) {
+  if (f.downloadUrl) return f.downloadUrl;
+  const n = Number(f.id), name = String(f.fileName || '');
+  if (!n || !name) return null;
+  return `https://edge.forgecdn.net/files/${Math.floor(n / 1000)}/${n % 1000}/${encodeURIComponent(name)}`;
+}
+
 export async function curseforgeFiles(env, id) {
   const d = await curseforge(env, `/mods/${encodeURIComponent(id)}/files`);
   return (d.data || []).map(f => ({
     id: String(f.id), label: f.displayName || f.fileName, mc: f.gameVersions || [],
     loaders: [], file: f.fileName, size: f.fileLength,
-    url: f.downloadUrl, date: f.fileDate,
+    url: cfCdnUrl(f), date: f.fileDate,
   }));
+}
+
+export async function curseforgeDownloadUrl(env, modId, fileId) {
+  const d = await curseforge(env, `/mods/${encodeURIComponent(modId)}/files/${encodeURIComponent(fileId)}/download-url`);
+  return typeof d?.data === 'string' && d.data.startsWith('http') ? d.data : null;
 }
 
 export async function curseforgeCategories(env) {

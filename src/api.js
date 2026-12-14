@@ -5,7 +5,7 @@ import { randomHex } from './crypto.js';
 import { presignUpload, getBucket, publicUrl } from './s3.js';
 import { aggregateSearch, modCategories, skinSearch } from './search.js';
 import {
-  modrinthProject, modrinthVersions, curseforgeMod, curseforgeFiles,
+  modrinthProject, modrinthVersions, curseforgeMod, curseforgeFiles, curseforgeDownloadUrl,
   littleskinUrl, littleskinJson, littleskinTexture,
 } from './external.js';
 
@@ -230,13 +230,19 @@ export async function downloadMod(ctx) {
   const f = await ctx.database.get('SELECT f.*,m.status,m.user_id,m.title FROM mod_files f JOIN mods m ON m.id=f.mod_id WHERE f.id=?', [Number(ctx.params.fileId)]);
   if (!f) return ctx.text('404', 404);
   if (f.status !== 'approved' && !isAdmin(ctx) && ctx.user?.id !== f.user_id) return ctx.text('403', 403);
-  let url = f.external_url || f.direct_url || await bucketUrl(ctx, f.bucket_id, 'mod', f.object_key);
+  let url = f.external_url || (f.object_key ? await bucketUrl(ctx, f.bucket_id, 'mod', f.object_key) : null) || f.direct_url;
   if (!url) return ctx.text('404', 404);
   await ctx.database.run('UPDATE mod_files SET downloads=downloads+1 WHERE id=?', [f.id]);
   await ctx.database.run('UPDATE mods SET downloads=downloads+1 WHERE id=?', [f.mod_id]);
-  const res = ctx.redirect(url);
-  res.headers.set('content-disposition', `attachment; filename="${String(f.file_name || 'mod.jar').replace(/[^A-Za-z0-9._-]/g, '_')}"`);
-  return res;
+  return ctx.redirect(url);
+}
+
+export async function curseforgeDownload(ctx) {
+  const { modId, fileId } = ctx.params;
+  if (!/^\d+$/.test(modId) || !/^\d+$/.test(fileId)) return ctx.text('404', 404);
+  const url = await curseforgeDownloadUrl(ctx.env, modId, fileId);
+  if (!url) return ctx.text('404', 404);
+  return ctx.redirect(url);
 }
 
 export async function downloadSkin(ctx) {

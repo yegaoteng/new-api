@@ -51,8 +51,10 @@ npx wrangler deploy
 - 站点 logo 为内联 WebP data URI（`src/logo.js`），显示在「xfan mc」左侧，同时用作 favicon；替换图标只需改该文件。
 - 首页每页 20 张帖子卡片，支持综合 / 热度 / 最新排序与上一组 / 下一组切换。
 - 模组库默认展示 20 个推荐项，卡片为图标一行的紧凑行式；详情页按「MC 版本 + 加载器」折叠分组，展开显示该组最新版，并展示支持版本、客户端/服务端、加载器与核心类型。
-- 皮肤库手机端每行两个卡片，预览为 3D 模型（可拖动旋转）：优先用 skinview3d 加载本站同源纹理代理 `/tex/:kind/:ref`，CDN 或 WebGL 不可用时降级为 LittleSkin 3D 头像图。推荐皮肤直接从 LittleSkin 皮肤库按热度拉取，无需任何登记或设置，本站不转存；支持下载与直链。
+- 皮肤库手机端每行两个卡片，3D 模型可拖动旋转。skinview3d 与皮肤纹理均为**前端多源回退**：库依次尝试 jsdelivr / fastly / gcore / unpkg，纹理依次尝试 LittleSkin 主域 raw、textures、备用域、本站 `/tex/:kind/:ref` 兜底；成功前 canvas 隐藏，全部失败时降级为 LittleSkin 3D 头像图。正常路径不产生额外 Worker 请求。推荐皮肤直接从 LittleSkin 皮肤库按热度拉取，无需登记，本站不转存。
+- 模组详情页下载区按「MC 版本 + 加载器」分组折叠，默认展开第一组，展开后列出该组全部版本文件（文件名、下载量、时间、正式/测试版、大小、下载与直链），并提供「仅展示 MC 正式版」与「搜索 MC 版本」前端筛选。本地文件走 `/d/mod/:fileId` 每次重新签发有效链接；CurseForge 无直链时走 `/d/cf/:modId/:fileId` 由官方 download-url 接口换取临时链接后 302。
 - 模组页筛选默认折叠；本站无已发布模组时自动切换为聚合来源（Modrinth + CurseForge）展示推荐，无需手动切来源。
+- 移动端强制收起抽屉，`html/body/main/view` 全部限制横向溢出，页面不可左右滑动。
 
 ## 接口
 
@@ -61,7 +63,7 @@ npx wrangler deploy
 - `GET /api/skins/search`
 - `GET /api/external/:source/:id`
 - `POST /api/uploads/presign`、`POST /api/mods`、`POST /api/mods/:id/files`、`POST /api/skins`、`POST /api/external/import`
-- `GET /d/mod/:fileId`、`GET /d/skin/:id`
+- `GET /d/mod/:fileId`、`GET /d/skin/:id`、`GET /d/cf/:modId/:fileId`
 - `GET /api/littleskin/:type/:value`（type: skin/cape/raw/textures/csl）
 - `GET /tex/:kind/:ref`（同源 PNG 纹理代理，kind=local/ls，供 3D 预览加载）
 - `GET /textures/:hash`、`/raw/:id.png`、`/skin/:name.png`、`/cape/:name.png`、`/csl/:name.json`、`/api/yggdrasil`
