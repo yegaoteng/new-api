@@ -43,25 +43,62 @@ export function parseCookies(req) {
   return out;
 }
 
+const VIDEO_EXT = /\.(mp4|webm|mov|m4v|ogv)(\?|#|$)/i;
+const AUDIO_EXT = /\.(mp3|ogg|wav|m4a|aac|flac|opus)(\?|#|$)/i;
+const IMAGE_EXT = /\.(png|jpe?g|gif|webp|avif|bmp|svg)(\?|#|$)/i;
+
+function safeMediaUrl(u) {
+  const s = String(u || '');
+  return /^(https?:\/\/|\/)/i.test(s) ? s : '';
+}
+
+function mediaTag(url, alt = '') {
+  const u = safeMediaUrl(url);
+  if (!u) return '';
+  if (VIDEO_EXT.test(u)) return `<video class="mdvideo" controls preload="metadata" playsinline src="${u}"></video>`;
+  if (AUDIO_EXT.test(u)) return `<audio class="mdaudio" controls preload="none" src="${u}"></audio>`;
+  if (IMAGE_EXT.test(u) || alt) return `<img class="mdimg" loading="lazy" src="${u}" alt="${alt}">`;
+  return '';
+}
+
 export function md(src) {
   const e = esc(String(src || '').replace(/\r/g, ''));
-  const codes = [];
+  const codes = [], media = [];
   let t = e.replace(/```([\s\S]*?)```/g, (_, c) => {
     codes.push(c.replace(/^\n|\n$/g, ''));
     return `\n@@CODE${codes.length - 1}@@\n`;
+  });
+  t = t.replace(/!\[([^\]]*)\]\(([^\s)]+)\)/g, (_, alt, url) => {
+    const tag = mediaTag(url, alt);
+    if (!tag) return _;
+    media.push(tag);
+    return `\n@@MEDIA${media.length - 1}@@\n`;
+  });
+  t = t.replace(/\[([^\]]*)\]\(([^\s)]+)\)/g, (_, label, url) => {
+    const tag = mediaTag(url, label);
+    if (tag && (VIDEO_EXT.test(url) || AUDIO_EXT.test(url))) {
+      media.push(tag);
+      return `\n@@MEDIA${media.length - 1}@@\n`;
+    }
+    return _;
   });
   const out = [];
   let list = null;
   const flush = () => { if (list) { out.push(`<ul>${list.join('')}</ul>`); list = null; } };
   const inline = s => s
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|\/[^\s)]*)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+    .replace(/(https?:\/\/[^\s<]+|\/[^\s<]+)\.(mp4|webm|mov|m4v|ogv)/gi, (m) => { media.push(mediaTag(m)); return `@@MEDIA${media.length - 1}@@`; })
+    .replace(/(https?:\/\/[^\s<]+|\/[^\s<]+)\.(mp3|ogg|wav|m4a|aac|flac|opus)/gi, (m) => { media.push(mediaTag(m)); return `@@MEDIA${media.length - 1}@@`; })
     .replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>');
+    .replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>')
+    .replace(/@@MEDIA(\d+)@@/g, (_, i) => media[Number(i)] || '');
   for (const raw of t.split('\n')) {
     const line = raw.trim();
     const cm = line.match(/^@@CODE(\d+)@@$/);
     if (cm) { flush(); out.push(`<pre><code>${codes[Number(cm[1])]}</code></pre>`); continue; }
+    const mm = line.match(/^@@MEDIA(\d+)@@$/);
+    if (mm) { flush(); out.push(media[Number(mm[1])] || ''); continue; }
     if (/^[-*]\s+/.test(line)) { if (!list) list = []; list.push(`<li>${inline(line.replace(/^[-*]\s+/, ''))}</li>`); continue; }
     flush();
     if (!line) continue;

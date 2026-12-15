@@ -3,7 +3,7 @@ import { categories } from './db.js';
 import { layout, badge, empty, sectionHead, pageNav, groupNav, sortBar, field, statCard } from './ui.js';
 import { buckets } from './s3.js';
 import { aggregateSearch, modCategories, skinSearch, forumList } from './search.js';
-import { modrinthProject, modrinthVersions, curseforgeMod, curseforgeFiles, littleskinUrl, littleskinFeatured, littleskinAvatar3d } from './external.js';
+import { modrinthProject, modrinthVersions, curseforgeMod, curseforgeFiles, littleskinUrl, littleskinFeatured } from './external.js';
 import { loginErrorText, isAdmin, isOwner } from './oauth.js';
 
 function cut(s, n) {
@@ -29,12 +29,18 @@ function modRow(x) {
   return `<a class="modrow" href="${href}">${x.icon ? `<img class="mi" src="${esc(x.icon)}" alt="" loading="lazy">` : '<div class="mi"></div>'}<div class="mt"><b>${esc(cut(x.title, 46))}</b><span>${esc(cut(x.summary, 90))}</span></div><div class="mr">${badge(srcLabel(x.source), tone)}<span class="tiny muted">${fmtNum(x.downloads)}</span></div></a>`;
 }
 
+function roleTag(p) {
+  if (Number(p.uid) === 1) return badge('站长', 'b');
+  if (p.role === 'admin' || p.role === 'owner') return badge('管理员', 'c');
+  return '';
+}
+
 function postCard(p) {
-  return `<a class="postcard" href="/forum/${p.id}"><h3>${p.pinned ? '📌 ' : ''}${esc(cut(p.title, 42))}</h3><p>${esc(cut(p.content, 76))}</p><div class="row"><span class="tiny muted">${esc(p.username || '匿名')}</span><span class="tiny muted">${timeAgo(p.created_at)}</span>${p.cat_name ? badge(p.cat_name) : ''}<span class="tiny muted" style="margin-left:auto">${p.views || 0} 浏览</span></div></a>`;
+  return `<a class="postcard" href="/forum/${p.id}"><h3>${p.pinned ? '📌 ' : ''}${esc(cut(p.title, 42))}</h3><p>${esc(cut(p.content, 76))}</p><div class="row"><span class="tiny muted">${esc(p.username || '匿名')}</span>${roleTag(p)}${p.cat_name ? badge(p.cat_name) : ''}<span class="tiny muted posttime">${timeAgo(p.created_at)} · ${p.views || 0} 浏览</span></div></a>`;
 }
 
 function postItem(p) {
-  return `<a class="item" href="/forum/${p.id}"><div class="body"><h3>${p.pinned ? '📌 ' : ''}${esc(p.title)}</h3><p>${esc(cut(p.content, 110))}</p></div><div style="text-align:right;min-width:110px"><div class="tiny muted">${esc(p.username || '匿名')}</div><div class="tiny muted">${timeAgo(p.created_at)}</div><div class="row" style="justify-content:flex-end;margin-top:5px">${p.cat_name ? badge(p.cat_name) : ''}</div></div></a>`;
+  return `<a class="item" href="/forum/${p.id}"><div class="body"><h3>${p.pinned ? '📌 ' : ''}${esc(p.title)}</h3><p>${esc(cut(p.content, 110))}</p></div><div style="text-align:right;min-width:110px"><div class="tiny muted">${esc(p.username || '匿名')} ${roleTag(p)}</div><div class="tiny muted">${timeAgo(p.created_at)}</div><div class="row" style="justify-content:flex-end;margin-top:5px">${p.cat_name ? badge(p.cat_name) : ''}</div></div></a>`;
 }
 
 function skinSources(x, env) {
@@ -46,32 +52,42 @@ function skinSources(x, env) {
 
 function skinCard(x, env) {
   const href = x.local ? `/skins/${encodeURIComponent(x.slug)}` : `/skins/ls/${encodeURIComponent(x.tid || x.name)}`;
-  const still = x.local ? `/raw/${x.id}.png` : x.avatar3d;
   const dl = x.local ? `/d/skin/${x.id}` : `/api/littleskin/raw/${encodeURIComponent(x.tid || x.name)}`;
   const direct = x.local ? (x.direct_url || '') : littleskinUrl(env, 'raw', x.tid || x.name);
   const srcs = skinSources(x, env);
-  return `<div class="card skincard"><a href="${href}" class="skin3d" data-srcs="${esc(JSON.stringify(srcs))}" data-fallback="${esc(still)}"><img class="skinthumb3d" src="${esc(still)}" alt="${esc(x.title)}" loading="lazy"><span class="skin3dbadge">3D</span></a><h3>${esc(cut(x.title, 22))}</h3><div class="row">${badge(x.local ? (x.variant === 'slim' ? '纤细' : '经典') : '推荐', x.local ? 'b' : 'c')}${x.cat_name ? badge(x.cat_name) : ''}${x.likes ? `<span class="tiny muted">♥ ${fmtNum(x.likes)}</span>` : ''}</div><div class="row" style="margin-top:11px"><a class="btn btn-sm btn-primary" data-no-spa href="${esc(dl)}">下载</a><button class="btn btn-sm" data-copy="${esc(direct || '')}">直链</button></div></div>`;
+  return `<div class="card skincard"><a href="${href}" class="skin3d" data-srcs="${esc(JSON.stringify(srcs))}"><div class="skin3dmsg">3D 加载中…</div><span class="skin3dbadge">3D</span></a><h3>${esc(cut(x.title, 22))}</h3><div class="row">${badge(x.local ? (x.variant === 'slim' ? '纤细' : '经典') : '推荐', x.local ? 'b' : 'c')}${x.cat_name ? badge(x.cat_name) : ''}${x.likes ? `<span class="tiny muted">♥ ${fmtNum(x.likes)}</span>` : ''}</div><div class="row" style="margin-top:11px"><a class="btn btn-sm btn-primary" data-no-spa href="${esc(dl)}">下载</a><button class="btn btn-sm" data-copy="${esc(direct || '')}">直链</button></div></div>`;
 }
 
 export async function home(ctx) {
   const sort = ['mix', 'hot', 'new'].includes(ctx.query.get('sort')) ? ctx.query.get('sort') : 'mix';
-  const groups = await ctx.database.get("SELECT COUNT(*) AS n FROM posts WHERE status='published'");
-  const total = Number(groups?.n || 0);
+  const cat = ctx.query.get('category') || '';
+  const q = ctx.query.get('q') || '';
+  const cats = await categories(ctx, 'forum');
+  const w = ["p.status='published'"], b = [];
+  if (q) { w.push('(p.title LIKE ? OR p.content LIKE ?)'); b.push(`%${q}%`, `%${q}%`); }
+  if (cat) { w.push('(c.slug=? OR c.name=?)'); b.push(cat, cat); }
+  const where = w.join(' AND ');
+  const c = await ctx.database.get(`SELECT COUNT(*) AS n FROM posts p LEFT JOIN categories c ON c.id=p.category_id WHERE ${where}`, b);
+  const total = Number(c?.n || 0);
   const size = 20;
   const nGroups = Math.max(1, Math.ceil(total / size));
   const group = Math.min(nGroups, Math.max(1, Number(ctx.query.get('group') || 1)));
   const order = { hot: 'p.views DESC, p.created_at DESC', new: 'p.created_at DESC', mix: 'p.pinned DESC, (p.views * 2 + p.id) DESC' }[sort];
   const rows = await ctx.database.all(
-    `SELECT p.*,u.username,c.name AS cat_name FROM posts p LEFT JOIN users u ON u.id=p.user_id LEFT JOIN categories c ON c.id=p.category_id WHERE p.status='published' ORDER BY ${order} LIMIT ? OFFSET ?`,
-    [size, (group - 1) * size]
+    `SELECT p.*,u.username,u.role,u.id AS uid,c.name AS cat_name FROM posts p LEFT JOIN users u ON u.id=p.user_id LEFT JOIN categories c ON c.id=p.category_id WHERE ${where} ORDER BY ${order} LIMIT ? OFFSET ?`,
+    [...b, size, (group - 1) * size]
   );
   const s = ctx.settings || {};
+  const base = `/?${new URLSearchParams({ sort, ...(cat ? { category: cat } : {}), ...(q ? { q } : {}) }).toString()}`;
+  const tabs = `<a href="/" class="${!cat ? 'on' : ''}">全部</a>` + cats.map(x => `<a href="/?category=${encodeURIComponent(x.slug)}" class="${cat === x.slug ? 'on' : ''}">${esc(x.name)}</a>`).join('');
   const body = `<div class="between" style="margin-bottom:14px"><div><h1 style="margin:0;font-size:23px">${esc(s.site_name || 'xfan mc')}</h1><div class="muted small">${esc(s.site_tagline || '')} · 共 ${total} 篇帖子</div></div><a class="btn btn-primary btn-sm" href="/forum/new">发帖</a></div>
 ${s.announcement ? `<div class="notice">📢 ${esc(s.announcement)}</div>` : ''}
-${sortBar('/?', sort, SORTS)}
+<div class="tabs">${tabs}</div>
+<form class="filters" method="get" action="/" style="grid-template-columns:1fr auto"><input name="q" value="${esc(q)}" placeholder="搜索帖子…"><button class="btn" type="submit">搜索</button></form>
+${sortBar(base, sort, SORTS)}
 <div class="grid g4">${rows.length ? rows.map(postCard).join('') : empty('还没有帖子，去发第一篇吧')}</div>
-${groupNav(`/?sort=${sort}`, group, nGroups)}`;
-  return await page(ctx, { title: `${s.site_name || 'xfan mc'} · 首页`, crumb: '首页', activePath: '/', body });
+${groupNav(base, group, nGroups)}`;
+  return await page(ctx, { title: `${s.site_name || 'xfan mc'} · 帖子`, crumb: '帖子', activePath: '/', body });
 }
 
 export async function loginPage(ctx) {
@@ -113,21 +129,27 @@ export async function forumNew(ctx) {
   const body = `<div style="max-width:820px"><h1>发布帖子</h1><form class="panel" action="/api/forum/posts" data-json-form>
 ${field({ label: '标题', name: 'title', required: true, placeholder: '一句话说清主题' })}
 ${field({ label: '板块', name: 'category_id', options: [['', '未分类'], ...cats.map(c => [c.id, c.name])] })}
-${field({ label: '正文（支持 Markdown）', name: 'content', textarea: true, required: true, placeholder: '支持标题、列表、粗体、链接与代码块' })}<button class="btn btn-primary" type="submit">发布</button></form></div>`;
+${field({ label: '正文（支持 Markdown）', name: 'content', textarea: true, required: true, placeholder: '支持标题、列表、粗体、链接、代码块与图片 / 视频 / 音频' })}
+<details class="fold mediabox" open><summary>🖼 插入图片 / 视频 / 音频</summary><div class="foldbody" data-media-box>
+<div class="row" style="margin-bottom:10px"><input class="mediaurl" data-media-url placeholder="粘贴图片 / 视频 / 音频直链"><button class="btn btn-sm btn-primary" type="button" data-media-add>插入链接</button></div>
+<div class="row"><input type="file" class="mediafile" data-media-file accept="image/*,video/*,audio/*"><button class="btn btn-sm" type="button" data-media-retry style="display:none">重试</button></div>
+<div class="hint" data-media-status>支持 PNG/JPG/GIF/WebP、MP4/WebM、MP3/OGG/WAV/M4A；可填外链，或选择文件直传存储桶。</div>
+</div></details>
+<button class="btn btn-primary" type="submit">发布</button></form></div>`;
   return await page(ctx, { title: '发帖', crumb: '帖子', activePath: '/forum', body });
 }
 
 export async function forumDetail(ctx) {
   const id = Number(ctx.params.id);
-  const p = await ctx.database.get('SELECT p.*,u.username,u.avatar,c.name AS cat_name FROM posts p LEFT JOIN users u ON u.id=p.user_id LEFT JOIN categories c ON c.id=p.category_id WHERE p.id=?', [id]);
+  const p = await ctx.database.get('SELECT p.*,u.username,u.avatar,u.role,u.id AS uid,c.name AS cat_name FROM posts p LEFT JOIN users u ON u.id=p.user_id LEFT JOIN categories c ON c.id=p.category_id WHERE p.id=?', [id]);
   if (!p) return await notFound(ctx);
   if (p.status === 'pending' && !isAdmin(ctx) && ctx.user?.id !== p.user_id) return await notFound(ctx);
   await ctx.database.run('UPDATE posts SET views=views+1 WHERE id=?', [id]);
-  const cs = await ctx.database.all('SELECT c.*,u.username,u.avatar FROM comments c LEFT JOIN users u ON u.id=c.user_id WHERE c.post_id=? AND c.status=? ORDER BY c.created_at ASC', [id, 'published']);
+  const cs = await ctx.database.all('SELECT c.*,u.username,u.avatar,u.role,u.id AS uid FROM comments c LEFT JOIN users u ON u.id=c.user_id WHERE c.post_id=? AND c.status=? ORDER BY c.created_at ASC', [id, 'published']);
   const body = `<div class="split"><div>
-<div class="panel"><div class="row" style="margin-bottom:12px">${p.cat_name ? badge(p.cat_name, 'b') : ''}<span class="tiny muted">${esc(p.username || '匿名')} · ${timeAgo(p.created_at)} · ${p.views} 浏览</span></div><h1 style="margin:0 0 18px">${esc(p.title)}</h1><div class="mdcontent">${md(p.content)}</div></div>
+<div class="panel"><div class="between" style="margin-bottom:12px"><div class="row">${p.cat_name ? badge(p.cat_name, 'b') : ''}<span class="tiny muted">${esc(p.username || '匿名')}</span>${roleTag(p)}</div><span class="tiny muted">${timeAgo(p.created_at)} · ${p.views} 浏览</span></div><h1 style="margin:0 0 18px">${esc(p.title)}</h1><div class="mdcontent">${md(p.content)}</div></div>
 ${sectionHead(`${cs.length} 条回复`)}
-<div class="list">${cs.length ? cs.map(c => `<div class="item"><span class="avatar" style="width:34px;height:34px;font-size:13px">${esc(String(c.username || 'U').slice(0, 1).toUpperCase())}</span><div class="body"><div class="tiny muted">${esc(c.username || '匿名')} · ${timeAgo(c.created_at)}</div><div style="margin-top:5px">${md(c.content)}</div></div></div>`).join('') : empty('还没有回复')}</div>
+<div class="list">${cs.length ? cs.map(c => `<div class="item"><span class="avatar" style="width:34px;height:34px;font-size:13px">${esc(String(c.username || 'U').slice(0, 1).toUpperCase())}</span><div class="body"><div class="tiny muted row">${esc(c.username || '匿名')} ${roleTag(c)} <span style="margin-left:auto">${timeAgo(c.created_at)}</span></div><div style="margin-top:5px">${md(c.content)}</div></div></div>`).join('') : empty('还没有回复')}</div>
 ${ctx.user && !p.locked ? `<form class="panel" style="margin-top:18px" action="/api/forum/comments" data-json-form><input type="hidden" name="post_id" value="${p.id}">${field({ label: '写下回复', name: 'content', textarea: true, required: true })}<button class="btn btn-primary" type="submit">回复</button></form>` : `<div class="notice" style="margin-top:18px">${p.locked ? '该帖已锁定' : '登录后即可回复'}</div>`}
 </div><aside class="sidebox"><div class="muted small">帖子信息</div><div class="row" style="margin-top:10px">${badge(p.status === 'published' ? '正常' : p.status, p.status === 'published' ? 'g' : 'w')}${p.pinned ? badge('置顶', 'c') : ''}${p.locked ? badge('锁定', 'r') : ''}</div><div class="hint">发布于 ${new Date(p.created_at * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC</div><a class="btn btn-sm" style="margin-top:14px" href="/forum">返回列表</a></aside></div>`;
   return await page(ctx, { title: p.title, crumb: '帖子', activePath: '/forum', body });
@@ -231,6 +253,10 @@ function normalizeFiles(rows, source, modId) {
   });
 }
 
+function verHtml(s) {
+  return esc(s).replace(/(\[\d[^\]]*\]|\d+(?:\.\d+)+(?:[-+][A-Za-z0-9._+-]+)?|build\.[\w.+%-]+)/g, '<span class="vver">$1</span>');
+}
+
 function versionFolds(files) {
   const groups = new Map();
   for (const f of files) {
@@ -249,7 +275,7 @@ function versionFolds(files) {
   arr.forEach(g => g.files.sort((a, b) => b.ts - a.ts || b.id.localeCompare(a.id)));
   return `<div class="dlarea"><div class="dltools"><label class="dlcheck"><input type="checkbox" data-dl-official> 仅展示 MC 正式版</label><input class="dlsearch" data-dl-version placeholder="搜索 MC 版本"></div><div class="vfoldlist">${arr.map((g, i) => `<details class="fold vfold" ${i === 0 ? 'open' : ''}>
 <summary><span class="vfmc">${esc(g.mc)}</span>${badge(g.ld, 'b')}<span class="tiny muted">${g.files.length} 个文件</span><span class="tiny muted">${g.files[0].ts ? timeAgo(Math.floor(g.files[0].ts / 1000)) : ''}</span></summary>
-<div class="foldbody"><div class="list">${g.files.map(f => `<div class="item vfile"><div class="body"><h3>${esc(`[${g.mc}] ${f.label}${f.file ? ` · ${f.file}` : ''}`)}</h3><p>⬇ ${fmtNum(f.downloads)} · ${f.ts ? timeAgo(Math.floor(f.ts / 1000)) : '—'} · ${f.stable} · ${fmtSize(f.size)}</p></div><div class="row">${f.direct ? `<button class="btn btn-sm" data-copy="${esc(f.direct)}">直链</button>` : ''}${f.url ? `<a class="btn btn-sm btn-primary" data-no-spa download href="${esc(f.url)}"${/^https?:/.test(f.url) ? ' target="_blank" rel="noopener"' : ''}>下载</a>` : badge('无直链', 'w')}</div></div>`).join('')}</div></div>
+<div class="foldbody"><div class="list">${g.files.map(f => `<div class="item vfile"><div class="body"><h3 class="vname">${verHtml(`[${g.mc}] ${f.label}${f.file ? ` · ${f.file}` : ''}`)}</h3><p>⬇ ${fmtNum(f.downloads)} · ${f.ts ? timeAgo(Math.floor(f.ts / 1000)) : '—'} · ${f.stable} · ${fmtSize(f.size)}</p></div><div class="vfileacts">${f.direct ? `<button class="btn btn-sm" data-copy="${esc(f.direct)}">直链</button>` : ''}${f.url ? `<a class="btn btn-sm btn-primary" data-no-spa download href="${esc(f.url)}"${/^https?:/.test(f.url) ? ' target="_blank" rel="noopener"' : ''}>下载</a>` : badge('无直链', 'w')}</div></div>`).join('')}</div></div>
 </details>`).join('')}</div></div>`;
 }
 
@@ -332,9 +358,8 @@ export async function skinsDetail(ctx) {
   const api = [`${b}/skin/${x.slug}.png`, `${b}/textures/${x.hash || x.id}`, `${b}/csl/${x.slug}.json`, `${b}/raw/${x.id}.png`];
   const dl = x.source === 'littleskin' ? `/api/littleskin/raw/${encodeURIComponent(x.external_hash || x.slug)}` : `/d/skin/${x.id}`;
   const ref = x.external_hash || x.slug;
-  const still = x.source === 'littleskin' ? littleskinAvatar3d(ctx.env, ref, 512) : `/raw/${x.id}.png`;
   const srcs = x.source === 'littleskin' ? skinSources({ tid: ref, name: ref }, ctx.env) : skinSources({ local: true, id: x.id, direct_url: x.direct_url }, ctx.env);
-  const body = `<div class="split"><div><div class="panel"><div class="grid g2" style="align-items:center"><div class="skin3d skin3dlg" data-srcs="${esc(JSON.stringify(srcs))}" data-fallback="${esc(still)}"><img class="skinthumb3d" src="${esc(still)}" alt="${esc(x.title)}"><span class="skin3dbadge">3D</span></div><div><div class="row">${badge(x.variant === 'slim' ? '纤细' : '经典', 'b')}${x.cat_name ? badge(x.cat_name) : ''}${badge(srcLabel(x.source), 'c')}</div><h1 style="margin:14px 0 6px;font-size:22px">${esc(x.title)}</h1><div class="muted small">${esc(x.description || '暂无描述')}</div><div class="tiny muted" style="margin:10px 0">${esc(x.username || '')} · ${timeAgo(x.created_at)} · ${fmtNum(x.downloads)} 次下载</div><div class="row"><a class="btn btn-primary" data-no-spa href="${dl}">下载 PNG</a><button class="btn" data-copy="${esc(x.direct_url || api[0])}">复制直链</button></div></div></div></div>
+  const body = `<div class="split"><div><div class="panel"><div class="grid g2" style="align-items:center"><div class="skin3d skin3dlg" data-srcs="${esc(JSON.stringify(srcs))}" ><div class="skin3dmsg">3D 加载中…</div><span class="skin3dbadge">3D</span></div><div><div class="row">${badge(x.variant === 'slim' ? '纤细' : '经典', 'b')}${x.cat_name ? badge(x.cat_name) : ''}${badge(srcLabel(x.source), 'c')}</div><h1 style="margin:14px 0 6px;font-size:22px">${esc(x.title)}</h1><div class="muted small">${esc(x.description || '暂无描述')}</div><div class="tiny muted" style="margin:10px 0">${esc(x.username || '')} · ${timeAgo(x.created_at)} · ${fmtNum(x.downloads)} 次下载</div><div class="row"><a class="btn btn-primary" data-no-spa href="${dl}">下载 PNG</a><button class="btn" data-copy="${esc(x.direct_url || api[0])}">复制直链</button></div></div></div></div>
 ${sectionHead('API 地址')}<div class="list">${api.map(u => `<div class="item"><div class="body"><h3 class="mono small">${esc(u)}</h3><p>可直接用于启动器、皮肤 Mod 或插件</p></div><button class="btn btn-sm" data-copy="${esc(u)}">复制</button></div>`).join('')}</div></div>
 <aside class="sidebox"><div class="muted small">材质信息</div><div class="hint mono" style="margin-top:8px;word-break:break-all">${esc(x.hash || '—')}</div><div class="hint">${esc(x.object_key || x.external_hash || '实时拉取')}</div><a class="btn btn-sm" style="margin-top:14px" href="/skins">返回皮肤库</a></aside></div>`;
   return await page(ctx, { title: x.title, crumb: '皮肤', activePath: '/skins', body });
@@ -344,12 +369,11 @@ export async function littleSkinDetail(ctx) {
   const name = ctx.params.name;
   const isTid = /^\d+$/.test(name);
   const b = String(ctx.env.BASE_URL || '').replace(/\/$/, '');
-  const still = isTid ? littleskinAvatar3d(ctx.env, name, 512) : littleskinUrl(ctx.env, 'skin', name);
   const srcs = skinSources({ tid: name, name }, ctx.env);
   const dl = littleskinUrl(ctx.env, 'raw', name);
   const direct = littleskinUrl(ctx.env, 'raw', name);
   const label = isTid ? `推荐皮肤 #${name}` : name;
-  const body = `<div class="split"><div><div class="panel"><div class="grid g2" style="align-items:center"><div class="skin3d skin3dlg" data-srcs="${esc(JSON.stringify(srcs))}" data-fallback="${esc(still)}"><img class="skinthumb3d" src="${esc(still)}" alt="${esc(label)}"><span class="skin3dbadge">3D</span></div><div><div class="row">${badge('LittleSkin', 'c')}${badge('实时拉取', 'g')}${isTid ? badge('推荐', 'b') : ''}</div><h1 style="margin:14px 0 6px;font-size:22px">${esc(label)}</h1><div class="muted small">皮肤数据直接从 LittleSkin API 拉取，3D 模型可拖动旋转，本站不转存文件。</div><div class="row" style="margin-top:14px"><a class="btn btn-primary" data-no-spa download href="${esc(dl)}" target="_blank" rel="noopener">下载 PNG</a><button class="btn" data-copy="${esc(direct)}">复制直链</button></div></div></div></div>
+  const body = `<div class="split"><div><div class="panel"><div class="grid g2" style="align-items:center"><div class="skin3d skin3dlg" data-srcs="${esc(JSON.stringify(srcs))}" ><div class="skin3dmsg">3D 加载中…</div><span class="skin3dbadge">3D</span></div><div><div class="row">${badge('LittleSkin', 'c')}${badge('实时拉取', 'g')}${isTid ? badge('推荐', 'b') : ''}</div><h1 style="margin:14px 0 6px;font-size:22px">${esc(label)}</h1><div class="muted small">皮肤数据直接从 LittleSkin API 拉取，3D 模型可拖动旋转，本站不转存文件。</div><div class="row" style="margin-top:14px"><a class="btn btn-primary" data-no-spa download href="${esc(dl)}" target="_blank" rel="noopener">下载 PNG</a><button class="btn" data-copy="${esc(direct)}">复制直链</button></div></div></div></div>
 ${sectionHead('API 地址')}<div class="list">${[`${b}/api/littleskin/skin/${encodeURIComponent(name)}`, `${b}/api/littleskin/raw/${encodeURIComponent(name)}`, `${b}/api/littleskin/csl/${encodeURIComponent(name)}`, `${b}/skin/${encodeURIComponent(name)}.png`].map(u => `<div class="item"><div class="body"><h3 class="mono small">${esc(u)}</h3></div><button class="btn btn-sm" data-copy="${esc(u)}">复制</button></div>`).join('')}</div></div>
 <aside class="sidebox"><div class="muted small">数据源</div><div class="hint" style="margin-top:8px">LittleSkin · CustomSkinLoader / Yggdrasil 兼容</div><a class="btn btn-sm" style="margin-top:14px" href="/skins">返回皮肤库</a></aside></div>`;
   return await page(ctx, { title: label, crumb: '皮肤', activePath: '/skins', body });

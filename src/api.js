@@ -53,7 +53,7 @@ export async function presign(ctx) {
   const b = await readBody(ctx);
   const g = await gate(ctx, b);
   if (g) return g;
-  const kind = b.kind === 'skin' ? 'skin' : 'mod';
+  const kind = ['skin', 'mod', 'media'].includes(b.kind) ? b.kind : 'mod';
   const size = Number(b.size || 0);
   const max = Number(kind === 'skin' ? ctx.env.UPLOAD_MAX_SKIN || 5242880 : ctx.env.UPLOAD_MAX_MOD || 268435456);
   if (size > max) return fail(ctx, 'file_too_large');

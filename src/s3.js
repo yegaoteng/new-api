@@ -74,11 +74,12 @@ export function safeName(name) {
 export function objectKey(kind, name, hash) {
   const d = new Date();
   const p = `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
-  return `${kind === 'skin' ? 'skins' : 'mods'}/${p}/${(hash || randomHex(8)).slice(0, 12)}-${safeName(name)}`;
+  const prefix = kind === 'skin' ? 'skins' : kind === 'media' ? 'media' : 'mods';
+  return `${prefix}/${p}/${(hash || randomHex(8)).slice(0, 12)}-${safeName(name)}`;
 }
 
 export async function presignUpload(ctx, kind, bucketId, filename, contentType) {
-  const bucket = await getBucket(ctx, bucketId, kind);
+  const bucket = await getBucket(ctx, bucketId, kind === 'media' ? 'mod' : kind);
   if (!bucket) return null;
   const key = objectKey(kind, filename);
   const url = await presignS3(cfg(bucket), { method: 'PUT', key, expires: 3600 });

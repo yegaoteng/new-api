@@ -22,7 +22,7 @@ r.get('/auth/callback', callback);
 r.post('/auth/logout', logout);
 r.get('/me', guard(pages.mePage));
 
-r.get('/forum', pages.forumIndex);
+r.get('/forum', pages.home);
 r.get('/forum/new', guard(pages.forumNew));
 r.get('/forum/:id', pages.forumDetail);
 r.get('/mods', pages.modsIndex);

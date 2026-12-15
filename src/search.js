@@ -100,7 +100,7 @@ export async function forumList(ctx, o = {}) {
   const where = w.join(' AND ');
   const c = await ctx.database.get(`SELECT COUNT(*) AS n FROM posts p LEFT JOIN categories c ON c.id=p.category_id WHERE ${where}`, b);
   const rows = await ctx.database.all(
-    `SELECT p.*, u.username, u.avatar, c.name AS cat_name FROM posts p LEFT JOIN users u ON u.id=p.user_id LEFT JOIN categories c ON c.id=p.category_id WHERE ${where} ORDER BY p.pinned DESC, p.created_at DESC LIMIT ? OFFSET ?`,
+    `SELECT p.*, u.username, u.avatar, u.role, u.id AS uid, c.name AS cat_name FROM posts p LEFT JOIN users u ON u.id=p.user_id LEFT JOIN categories c ON c.id=p.category_id WHERE ${where} ORDER BY p.pinned DESC, p.created_at DESC LIMIT ? OFFSET ?`,
     [...b, size, offset]
   );
   const total = Number(c?.n || 0);

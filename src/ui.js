@@ -50,9 +50,12 @@ a{color:inherit;text-decoration:none}a:hover{color:var(--brand2)}img{max-width:1
 .skincard .btn-sm{padding:5px 9px;font-size:12px}
 .skin3d{position:relative;display:block;width:100%;max-width:100%;aspect-ratio:1/1;border-radius:13px;overflow:hidden;background:radial-gradient(circle at 50% 40%,rgba(139,124,255,.20),rgba(42,212,238,.06) 60%,transparent 75%),var(--surface2);margin-bottom:10px;touch-action:pan-y}
 .skin3dimg,.skinthumb3d{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;image-rendering:pixelated;transition:opacity .25s}
-.skin3dcanvas{position:absolute;inset:0;width:100%;height:100%;display:block;opacity:0;transition:opacity .3s}
+.skin3dcanvas{position:absolute;inset:0;width:100%;height:100%;display:block;opacity:0;transition:opacity .3s;z-index:2}
+.skin3dmsg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:14px;font-size:12.5px;color:var(--muted);z-index:1;line-height:1.6}
+.skin3dmsg[hidden]{display:none}
+.skin3dmsg[data-skin-retry]{cursor:pointer;color:var(--brand2);font-weight:700}
 .skin3dbadge{position:absolute;top:7px;right:7px;z-index:2;font-size:10px;font-weight:800;letter-spacing:.5px;color:#fff;background:rgba(139,124,255,.85);padding:2px 7px;border-radius:999px;pointer-events:none}
-.skin3dlg{max-width:280px;margin:0 auto;aspect-ratio:1/1}
+.skin3dlg{width:100%;min-width:200px;max-width:280px;margin:0 auto;aspect-ratio:1/1}
 .filterfold{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);margin-bottom:16px;overflow:hidden}
 .filterfold>summary{cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 17px;font-size:13.5px;font-weight:650;list-style:none}
 .filterfold>summary::-webkit-details-marker{display:none}
@@ -98,10 +101,20 @@ details.fold{background:var(--surface);border:1px solid var(--line);border-radiu
 .vfmc{font-size:17px;font-weight:750;letter-spacing:.4px;min-width:62px}
 .vfold .foldbody{padding:0 12px 12px}
 .vfold .list{gap:7px}
-.vfile{background:var(--surface2);border:1px solid var(--line);border-radius:11px;padding:10px 12px}
-.vfile h3{font-size:13.5px;line-height:1.5;overflow-wrap:anywhere}
+.vfile{background:var(--surface2);border:1px solid var(--line);border-radius:11px;padding:10px 12px;display:flex;flex-direction:column;align-items:stretch}
+.vfile h3{font-size:13.5px;line-height:1.5}
+.vfile h3.vname{white-space:nowrap;overflow-x:auto;overflow-y:hidden;overflow-wrap:normal;word-break:normal;scrollbar-width:thin;-webkit-overflow-scrolling:touch;touch-action:pan-x;padding-bottom:5px}
+.vfile h3.vname::-webkit-scrollbar{height:4px}.vfile h3.vname::-webkit-scrollbar-thumb{background:rgba(139,124,255,.55);border-radius:9px}
+.vver{color:#ff9d4d;font-weight:800;background:rgba(255,157,77,.14);padding:0 3px;border-radius:5px}
 .vfile p{font-size:12px;margin-top:3px}
-.vfile .row{flex-wrap:nowrap}
+.vfileacts{display:flex;justify-content:flex-end;gap:8px;margin-top:9px;flex-wrap:wrap}
+.posttime{margin-left:auto;white-space:nowrap}
+.mdimg{max-width:100%;border-radius:12px;display:block;margin:10px 0;border:1px solid var(--line)}
+.mdvideo,.mdaudio{display:block;width:100%;max-width:100%;border-radius:12px;margin:10px 0;background:rgba(0,0,0,.22)}
+.mdaudio{height:54px}
+.mediaurl,.mediafile{flex:1;min-width:0}.mediabox{margin-bottom:16px}
+@keyframes folddown{from{opacity:0;transform:translateY(-14px);clip-path:inset(0 0 100% 0)}to{opacity:1;transform:none;clip-path:inset(0)}}
+details.fold[open]>.foldbody,details.filterfold[open]>.filters{animation:folddown .34s cubic-bezier(.16,.9,.28,1) both}
 @media(max-width:560px){.vfold>summary{gap:7px;padding:11px 12px}.vfmc{font-size:15px;min-width:52px}.vfile{padding:9px 10px}.vfold .foldbody{padding:0 8px 10px}}
 .view-in{animation:fadein .25s ease}@keyframes fadein{from{opacity:.35;transform:translateY(6px)}to{opacity:1;transform:none}}
 .loader{position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;pointer-events:none;opacity:0;transition:opacity .18s}
@@ -147,7 +160,7 @@ if(busy)return;busy=true;
 unmountSkins();view.innerHTML='';r.setAttribute('data-loading','1');dispatch('prism-load-start');
 if(innerWidth<=1100)setDrawer('closed');
 fetch(url,{headers:{'x-prism-frag':'1'}}).then(function(res){return res.text().then(function(t){return{res:res,t:t}});}).then(function(o){
-view.innerHTML=o.t;observeSkins();
+view.innerHTML=o.t;observeSkins();requestAnimationFrame(observeSkins);
 var ti=o.res.headers.get('x-prism-title');if(ti&&crumb)crumb.innerHTML=decodeURIComponent(ti);
 if(push!==false)history.pushState({},'',url);
 setActive(url);scrollTo({top:0,behavior:'auto'});
@@ -156,6 +169,10 @@ busy=false;r.setAttribute('data-loading','0');dispatch('prism-load-end');
 });
 }
 d.addEventListener('click',function(ev){
+var sr=ev.target.closest('[data-skin-retry]');
+if(sr){ev.preventDefault();ev.stopPropagation();skinFallback=false;skinReady=false;
+d.querySelectorAll('.skin3d').forEach(function(el){delete el.dataset.mounted;var m=el.querySelector('.skin3dmsg');if(m){m.removeAttribute('data-skin-retry');m.textContent='3D 加载中…';m.hidden=false;}});
+loadSkinLib(0);return;}
 var a=ev.target.closest('a[href]');
 if(a){
 var h=a.getAttribute('href');
@@ -164,20 +181,41 @@ if(h&&h.charAt(0)==='/'&&!h.startsWith('//')&&!/^\\/(d|auth|api|textures|raw|ski
 ev.preventDefault();nav(h);return;
 }
 }
+var add=ev.target.closest('[data-media-add]');
+if(add){var box=add.closest('[data-media-box]');if(box)insertMedia(box,(box.querySelector('[data-media-url]')||{}).value||'','');return;}
+var rt=ev.target.closest('[data-media-retry]');
+if(rt){var rb=rt.closest('[data-media-box]');if(rb){var fi=rb.querySelector('[data-media-file]');if(fi&&fi.files&&fi.files[0])uploadMedia(rb,fi.files[0]);}return;}
 var c=ev.target.closest('[data-copy]');
 if(c){var v=c.getAttribute('data-copy');if(navigator.clipboard)navigator.clipboard.writeText(v);toast('已复制链接');}
 var f=ev.target.closest('[data-confirm]');
 if(f&&!confirm(f.getAttribute('data-confirm')||'确定继续？'))ev.preventDefault();
 });
 addEventListener('popstate',function(){nav(location.pathname+location.search,false);});
-d.addEventListener('error',function(ev){
-var el=ev.target;
-if(!el||!el.matches||!el.matches('img.skinthumb3d')||el.dataset.fell)return;
-el.dataset.fell='1';
-var m=(el.getAttribute('src')||'').match(/\\/avatar\\/(\\d+)/);
-if(m)el.src='https://littleskin.cn/preview/'+m[1]+'.png';
-},true);
-
+function mediaMd(name,url){
+var u=String(url||'').trim();if(!/^(https?:\/\/|\/)/i.test(u))return '';
+var label=String(name||'').split(']').join(' ').split('[').join(' ').split('\\n').join(' ').split('\\r').join(' ').slice(0,80)||'媒体';
+return /\\.(png|jpe?g|gif|webp|avif|bmp|svg)(\\?|#|$)/i.test(u)?'!['+label+']('+u+')':'['+label+']('+u+')';
+}
+function insertMedia(box,url,name){
+var md=mediaMd(name,url);if(!md){toast('请填写有效的 http(s) 直链');return;}
+var ta=box.closest('form').querySelector('textarea[name=content]');
+if(!ta)return;
+ta.value=(ta.value.trimEnd()?ta.value.trimEnd()+'\\n\\n':'')+md+'\\n';
+ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length);
+toast('已插入，发布后即可显示');
+}
+function uploadMedia(box,f){
+var st=box.querySelector('[data-media-status]'),retry=box.querySelector('[data-media-retry]');
+if(retry)retry.style.display='none';
+st.textContent='正在申请上传地址…';
+fetch('/api/uploads/presign',{method:'POST',headers:{'content-type':'application/json','x-csrf-token':csrf()},body:JSON.stringify({kind:'media',filename:f.name,size:f.size,contentType:f.type||'application/octet-stream'})})
+.then(function(x){return x.json();}).then(function(j){
+if(!j.ok)throw new Error(j.error||'申请失败');
+st.textContent='正在直传存储桶…';
+return fetch(j.uploadUrl,{method:'PUT',headers:{'content-type':f.type||'application/octet-stream'},body:f}).then(function(u){if(!u.ok)throw new Error('上传失败 '+u.status);return j;});
+}).then(function(j){insertMedia(box,j.directUrl,f.name);st.textContent='已上传并插入：'+f.name;})
+.catch(function(e){st.textContent='上传失败：'+e.message+'，可改用外链';if(retry)retry.style.display='inline-flex';toast(e.message);});
+}
 function dlHidden(box){
 var q=(box.querySelector('[data-dl-version]')||{}).value||'',off=(box.querySelector('[data-dl-official]')||{}).checked||false;q=q.trim().toLowerCase();
 box.querySelectorAll('.vfold').forEach(function(f){
@@ -194,6 +232,10 @@ var box=t.closest('.dlarea');if(box)dlHidden(box);
 d.addEventListener('change',function(ev){
 var o=ev.target;
 if(o.matches&&o.matches('[data-dl-official]')){var box=o.closest('.dlarea');if(box)dlHidden(box);return;}
+if(o.matches&&o.matches('[data-media-file]')){
+var mb=o.closest('[data-media-box]'),ff=o.files&&o.files[0];
+if(mb&&ff)uploadMedia(mb,ff);return;
+}
 var input=ev.target;
 if(!input.matches||!input.matches('input[type=file]'))return;
 var up=input.closest('[data-upload]');if(!up)return;
@@ -244,10 +286,10 @@ d.head.appendChild(s);
 function fallbackSkins(){
 skinFallback=true;
 d.querySelectorAll('.skin3d').forEach(function(el){
-var img=el.querySelector('img'),u=el.dataset.fallback;
-if(img&&u&&img.src!==u){img.dataset.fell='1';img.src=u;img.style.opacity='1';}
 var c=el.querySelector('canvas');if(c)c.remove();
-var b=el.querySelector('.skin3dbadge');if(b)b.textContent='预览';
+var m=el.querySelector('.skin3dmsg');
+if(m){m.hidden=false;m.textContent='3D 预览加载失败，点击重试';m.setAttribute('data-skin-retry','1');}
+delete el.dataset.mounted;
 });
 }
 function texSources(el){
@@ -275,31 +317,33 @@ if(i<0)return;
 var o=skinViewers[i];try{o.v.dispose();}catch(e){}try{o.cv.remove();}catch(e){}
 if(o.blob)URL.revokeObjectURL(o.blob);
 skinViewers.splice(i,1);delete el.dataset.mounted;
-if(el.img)el.img.style.opacity='1';
+var m=el.querySelector('.skin3dmsg');if(m&&!skinFallback){m.hidden=false;m.textContent='3D 加载中…';}
 }
 function mountSkin(el){
 if(el.dataset.mounted||skinViewers.length>=SKIN_MAX||!skinReady||skinFallback)return;
 var S=window.skinview3d;
 el.dataset.mounted='1';
-var cv=d.createElement('canvas'),w=el.clientWidth||160,h=el.clientHeight||160;
+var rect=el.getBoundingClientRect(),w=Math.round(el.clientWidth||rect.width||220),h=Math.round(el.clientHeight||rect.height||w);
+var cv=d.createElement('canvas');
 cv.className='skin3dcanvas';cv.width=w;cv.height=h;el.insertBefore(cv,el.firstChild);
-var img=el.querySelector('img');el.img=img;
+var msg=el.querySelector('.skin3dmsg');
 try{
 var v=new S.SkinViewer({canvas:cv,width:w,height:h});
 if(v.controls){v.controls.enableZoom=false;v.controls.enablePan=false;v.controls.enableDamping=true;}
 v.autoRotate=true;v.autoRotateSpeed=.55;
-var rec={el:el,cv:cv,v:v,img:img,blob:null};
+var rec={el:el,cv:cv,v:v,blob:null};
 skinViewers.push(rec);
 fetchTex(texSources(el),0).then(function(url){
 if(!el.isConnected){URL.revokeObjectURL(url);return dropSkin(el);}
 return Promise.resolve(v.loadSkin(url)).then(function(){
 if(!el.isConnected)return dropSkin(el);
-rec.blob=url;cv.style.opacity='1';if(img)img.style.opacity='0';
+rec.blob=url;cv.style.opacity='1';if(msg)msg.hidden=true;
 });
-}).catch(function(){dropSkin(el);});
+}).catch(function(){dropSkin(el);var m2=el.querySelector('.skin3dmsg');if(m2){m2.hidden=false;m2.textContent='3D 预览加载失败，点击重试';m2.setAttribute('data-skin-retry','1');}});
 }catch(e){try{cv.remove();}catch(x){}delete el.dataset.mounted;}
 }
 function observeSkins(){
+if(skinFallback){fallbackSkins();return;}
 if(!skinReady||!window.IntersectionObserver)return;
 if(!skinIO)skinIO=new IntersectionObserver(function(es){
 es.forEach(function(e){if(e.isIntersecting)mountSkin(e.target);else dropSkin(e.target);});
@@ -366,7 +410,7 @@ renderer.render(scene,cam);
 `;
 
 export const NAV = [
-  ['/', '首页', '⌂'], ['/forum', '帖子', '✎'], ['/mods', '模组', '⬡'], ['/skins', '皮肤', '◈'], ['/me', '个人中心', '☻'],
+  ['/', '首页', '⌂'], ['/mods', '模组', '⬡'], ['/skins', '皮肤', '◈'], ['/me', '个人中心', '☻'],
 ];
 
 export async function layout(ctx, o = {}) {
