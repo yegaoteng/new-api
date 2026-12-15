@@ -13,6 +13,12 @@ function fail(ctx, error, status = 400) {
   return ctx.json({ ok: false, error }, status);
 }
 
+function safeUrl(v) {
+  const s = String(v || '').trim();
+  if (!/^https?:\/\//i.test(s) || s.length > 2000) return '';
+  return s;
+}
+
 async function gate(ctx, body) {
   if (!ctx.user) return fail(ctx, 'login_required', 401);
   if (!(await checkCsrf(ctx, body?._csrf || ctx.req.headers.get('x-csrf-token')))) return fail(ctx, 'csrf_invalid', 403);
@@ -95,11 +101,15 @@ export async function createMod(ctx) {
   const g = await gate(ctx, b);
   if (g) return g;
   const title = String(b.title || '').trim().slice(0, 120);
-  const key = String(b.object_key || '');
-  if (!title || !key) return fail(ctx, 'missing_fields');
-  if (!key.startsWith('mods/') || key.includes('..')) return fail(ctx, 'invalid_key');
-  const bucket = await getBucket(ctx, Number(b.bucket_id_hidden || b.bucket_id || 0), 'mod');
-  if (!bucket) return fail(ctx, 'bucket_missing');
+  const key = String(b.object_key || '').trim();
+  const ext = safeUrl(b.file_url || b.direct_file_url || b.direct_url || '');
+  if (!title || (!key && !ext)) return fail(ctx, 'missing_fields');
+  if (key && (!key.startsWith('mods/') || key.includes('..'))) return fail(ctx, 'invalid_key');
+  let bucket = null;
+  if (key) {
+    bucket = await getBucket(ctx, Number(b.bucket_id_hidden || b.bucket_id || 0), 'mod');
+    if (!bucket) return fail(ctx, 'bucket_missing');
+  }
   const status = ctx.settings?.mod_auto_approve === '1' || isAdmin(ctx) ? 'approved' : 'pending';
   const slug = await uniqueSlug(ctx, 'mods', slugify(b.slug || title));
   const t = nowSec();
@@ -108,10 +118,11 @@ export async function createMod(ctx) {
     [slug, title, String(b.summary || '').slice(0, 300), String(b.body || '').slice(0, 30000), ctx.user.id, Number(b.category_id) || null, '', 'upload', null, JSON.stringify(splitList(b.loaders)), JSON.stringify(splitList(b.mc_versions)), '[]', ['both', 'client', 'server'].includes(b.environment) ? b.environment : 'both', 0, status, 0, t, t]
   );
   const modId = r?.meta?.last_row_id;
-  const direct = bucket.public_base_url ? await publicUrl(ctx, bucket, key) : '';
+  const direct = key ? (bucket.public_base_url ? await publicUrl(ctx, bucket, key) : '') : ext;
+  const fname = String(b.file_name || (key ? key.split('/').pop() : ext.split('/').pop().split('?')[0]) || 'mod.jar').slice(0, 180);
   await ctx.database.run(
     'INSERT INTO mod_files(mod_id,version_label,mc_versions,loaders,file_name,size,sha1,sha512,bucket_id,object_key,direct_url,external_url,downloads,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-    [modId, String(b.version_label || '1.0.0').slice(0, 60), JSON.stringify(splitList(b.mc_versions)), JSON.stringify(splitList(b.loaders)), String(b.file_name || key.split('/').pop()).slice(0, 180), Number(b.file_size || 0), null, String(b.sha512 || '').slice(0, 128) || null, bucket.id, key, direct, null, 0, t]
+    [modId, String(b.version_label || '1.0.0').slice(0, 60), JSON.stringify(splitList(b.mc_versions)), JSON.stringify(splitList(b.loaders)), fname, Number(b.file_size || 0), null, String(b.sha512 || '').slice(0, 128) || null, bucket?.id ?? null, key || null, direct, key ? null : ext, 0, t]
   );
   await audit(ctx, 'mod:create', `${slug} ${key}`);
   return ctx.json({ ok: true, url: `/mods/${encodeURIComponent(slug)}`, status });
@@ -124,15 +135,19 @@ export async function addModFile(ctx) {
   const m = await ctx.database.get('SELECT * FROM mods WHERE id=?', [Number(ctx.params.id)]);
   if (!m) return fail(ctx, 'not_found', 404);
   if (m.user_id !== ctx.user.id && !isAdmin(ctx)) return fail(ctx, 'forbidden', 403);
-  const key = String(b.object_key || '');
-  if (!key) return fail(ctx, 'missing_fields');
-  if (!key.startsWith('mods/') || key.includes('..')) return fail(ctx, 'invalid_key');
-  const bucket = await getBucket(ctx, Number(b.bucket_id_hidden || b.bucket_id || 0), 'mod');
-  if (!bucket) return fail(ctx, 'bucket_missing');
-  const direct = bucket.public_base_url ? await publicUrl(ctx, bucket, key) : '';
+  const key = String(b.object_key || '').trim();
+  const ext = safeUrl(b.file_url || b.direct_file_url || b.direct_url || '');
+  if (!key && !ext) return fail(ctx, 'missing_fields');
+  if (key && (!key.startsWith('mods/') || key.includes('..'))) return fail(ctx, 'invalid_key');
+  let bucket = null;
+  if (key) {
+    bucket = await getBucket(ctx, Number(b.bucket_id_hidden || b.bucket_id || 0), 'mod');
+    if (!bucket) return fail(ctx, 'bucket_missing');
+  }
+  const direct = key ? (bucket.public_base_url ? await publicUrl(ctx, bucket, key) : '') : ext;
   await ctx.database.run(
-    'INSERT INTO mod_files(mod_id,version_label,mc_versions,loaders,file_name,size,sha512,bucket_id,object_key,direct_url,downloads,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
-    [m.id, String(b.version_label || '1.0.0').slice(0, 60), JSON.stringify(splitList(b.mc_versions)), JSON.stringify(splitList(b.loaders)), String(b.file_name || key.split('/').pop()).slice(0, 180), Number(b.file_size || 0), String(b.sha512 || '') || null, bucket.id, key, direct, 0, nowSec()]
+    'INSERT INTO mod_files(mod_id,version_label,mc_versions,loaders,file_name,size,sha512,bucket_id,object_key,direct_url,external_url,downloads,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    [m.id, String(b.version_label || '1.0.0').slice(0, 60), JSON.stringify(splitList(b.mc_versions)), JSON.stringify(splitList(b.loaders)), String(b.file_name || (key ? key.split('/').pop() : ext.split('/').pop().split('?')[0]) || 'mod.jar').slice(0, 180), Number(b.file_size || 0), String(b.sha512 || '') || null, bucket?.id ?? null, key || null, direct, key ? null : ext, 0, nowSec()]
   );
   await ctx.database.run('UPDATE mods SET updated_at=? WHERE id=?', [nowSec(), m.id]);
   return ctx.json({ ok: true, url: `/mods/${encodeURIComponent(m.slug)}` });
@@ -336,4 +351,70 @@ export async function littleskinApi(ctx) {
   const url = littleskinUrl(ctx.env, type, value);
   if (!url) return ctx.text('404', 404);
   return ctx.redirect(url);
+}
+
+export async function updatePost(ctx) {
+  const b = await readBody(ctx);
+  const g = await gate(ctx, b);
+  if (g) return g;
+  const id = Number(ctx.params.id);
+  const p = await ctx.database.get('SELECT * FROM posts WHERE id=?', [id]);
+  if (!p) return fail(ctx, 'not_found', 404);
+  if (p.user_id !== ctx.user.id && !isAdmin(ctx)) return fail(ctx, 'forbidden', 403);
+  const title = String(b.title || '').trim().slice(0, 120);
+  const content = String(b.content || '').trim().slice(0, 20000);
+  if (!title || !content) return fail(ctx, 'missing_fields');
+  await ctx.database.run('UPDATE posts SET title=?,content=?,category_id=?,updated_at=? WHERE id=?', [title, content, Number(b.category_id) || null, nowSec(), id]);
+  await audit(ctx, 'post:edit', title);
+  return ctx.json({ ok: true, url: `/forum/${id}` });
+}
+
+export async function deletePost(ctx) {
+  const b = await readBody(ctx);
+  const g = await gate(ctx, b);
+  if (g) return g;
+  const id = Number(ctx.params.id);
+  const p = await ctx.database.get('SELECT * FROM posts WHERE id=?', [id]);
+  if (!p) return fail(ctx, 'not_found', 404);
+  if (p.user_id !== ctx.user.id && !isAdmin(ctx)) return fail(ctx, 'forbidden', 403);
+  await ctx.database.batch([
+    ['DELETE FROM comments WHERE post_id=?', [id]],
+    ['DELETE FROM posts WHERE id=?', [id]],
+  ]);
+  await audit(ctx, 'post:delete', String(id));
+  return ctx.json({ ok: true, url: '/' });
+}
+
+export async function updateMod(ctx) {
+  const b = await readBody(ctx);
+  const g = await gate(ctx, b);
+  if (g) return g;
+  const id = Number(ctx.params.id);
+  const m = await ctx.database.get('SELECT * FROM mods WHERE id=?', [id]);
+  if (!m) return fail(ctx, 'not_found', 404);
+  if (m.user_id !== ctx.user.id && !isAdmin(ctx)) return fail(ctx, 'forbidden', 403);
+  const title = String(b.title || '').trim().slice(0, 120);
+  if (!title) return fail(ctx, 'missing_fields');
+  await ctx.database.run('UPDATE mods SET title=?,summary=?,body=?,category_id=?,loaders=?,mc_versions=?,environment=?,updated_at=? WHERE id=?',
+    [title, String(b.summary || '').slice(0, 300), String(b.body || '').slice(0, 30000), Number(b.category_id) || null,
+      JSON.stringify(splitList(b.loaders)), JSON.stringify(splitList(b.mc_versions)),
+      ['both', 'client', 'server'].includes(b.environment) ? b.environment : 'both', nowSec(), id]);
+  await audit(ctx, 'mod:edit', m.slug);
+  return ctx.json({ ok: true, url: `/mods/${encodeURIComponent(m.slug)}` });
+}
+
+export async function deleteMod(ctx) {
+  const b = await readBody(ctx);
+  const g = await gate(ctx, b);
+  if (g) return g;
+  const id = Number(ctx.params.id);
+  const m = await ctx.database.get('SELECT * FROM mods WHERE id=?', [id]);
+  if (!m) return fail(ctx, 'not_found', 404);
+  if (m.user_id !== ctx.user.id && !isAdmin(ctx)) return fail(ctx, 'forbidden', 403);
+  await ctx.database.batch([
+    ['DELETE FROM mod_files WHERE mod_id=?', [id]],
+    ['DELETE FROM mods WHERE id=?', [id]],
+  ]);
+  await audit(ctx, 'mod:delete', m.slug);
+  return ctx.json({ ok: true, url: '/mods' });
 }
