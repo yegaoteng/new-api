@@ -32,10 +32,10 @@ function modRow(x) {
 function excerpt(s, n) {
   const vid = /\.(mp4|webm|mov|m4v|ogv)(\?|#|$)/i, aud = /\.(mp3|ogg|wav|m4a|aac|flac|opus)(\?|#|$)/i, img = /\.(png|jpe?g|gif|webp|avif|bmp|svg)(\?|#|$)/i;
   const t = String(s || '')
-    .replace(/```[\s\S]*?```/g, ' 💻代码 ')
-    .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, a, u) => vid.test(u) ? ' ▶视频 ' : aud.test(u) ? ' ♫音频 ' : img.test(u) ? ' 🖼图片 ' : ' ')
-    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, a, u) => vid.test(u) ? ` ▶视频 ${a}` : aud.test(u) ? ` ♫音频 ${a}` : a)
-    .replace(/https?:\/\/[^\s)]+/g, m => vid.test(m) ? ' ▶视频 ' : aud.test(m) ? ' ♫音频 ' : img.test(m) ? ' 🖼图片 ' : ' 🔗链接 ')
+    .replace(/```[\s\S]*?```/g, ' 代码 ')
+    .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, a, u) => vid.test(u) ? ' 视频 ' : aud.test(u) ? ' 音频 ' : img.test(u) ? ' 图片 ' : ' ')
+    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, a, u) => vid.test(u) ? ` 视频 ${a}` : aud.test(u) ? ` 音频 ${a}` : a)
+    .replace(/https?:\/\/[^\s)]+/g, m => vid.test(m) ? ' 视频 ' : aud.test(m) ? ' 音频 ' : img.test(m) ? ' 图片 ' : ' 链接 ')
     .replace(/[#>*`_~\[\]()]/g, ' ')
     .replace(/\s+/g, ' ').trim();
   return cut(t || '媒体内容', n);
@@ -48,11 +48,11 @@ function roleTag(p) {
 }
 
 function postCard(p) {
-  return `<a class="postcard" href="/forum/${p.id}"><h3>${p.pinned ? '📌 ' : ''}${esc(cut(p.title, 42))}</h3><p>${esc(excerpt(p.content, 76))}</p><div class="row"><span class="tiny muted">${esc(p.username || '匿名')}</span>${roleTag(p)}${p.cat_name ? badge(p.cat_name) : ''}<span class="tiny muted posttime">${timeAgo(p.created_at)} · ${p.views || 0} 浏览</span></div></a>`;
+  return `<a class="postcard" href="/forum/${p.id}"><h3>${p.pinned ? '置顶 · ' : ''}${esc(cut(p.title, 42))}</h3><p>${esc(excerpt(p.content, 76))}</p><div class="row"><span class="tiny muted">${esc(p.username || '匿名')}</span>${roleTag(p)}${p.cat_name ? badge(p.cat_name) : ''}<span class="tiny muted posttime">${timeAgo(p.created_at)} · ${p.views || 0} 浏览</span></div></a>`;
 }
 
 function postItem(p) {
-  return `<a class="item" href="/forum/${p.id}"><div class="body"><h3>${p.pinned ? '📌 ' : ''}${esc(p.title)}</h3><p>${esc(excerpt(p.content, 110))}</p></div><div style="text-align:right;min-width:110px"><div class="tiny muted">${esc(p.username || '匿名')} ${roleTag(p)}</div><div class="tiny muted">${timeAgo(p.created_at)}</div><div class="row" style="justify-content:flex-end;margin-top:5px">${p.cat_name ? badge(p.cat_name) : ''}</div></div></a>`;
+  return `<a class="item" href="/forum/${p.id}"><div class="body"><h3>${p.pinned ? '置顶 · ' : ''}${esc(p.title)}</h3><p>${esc(excerpt(p.content, 110))}</p></div><div style="text-align:right;min-width:110px"><div class="tiny muted">${esc(p.username || '匿名')} ${roleTag(p)}</div><div class="tiny muted">${timeAgo(p.created_at)}</div><div class="row" style="justify-content:flex-end;margin-top:5px">${p.cat_name ? badge(p.cat_name) : ''}</div></div></a>`;
 }
 
 function skinSources(x, env) {
@@ -67,7 +67,7 @@ function skinCard(x, env) {
   const dl = x.local ? `/d/skin/${x.id}` : `/api/littleskin/raw/${encodeURIComponent(x.tid || x.name)}`;
   const direct = x.local ? (x.direct_url || '') : littleskinUrl(env, 'raw', x.tid || x.name);
   const srcs = skinSources(x, env);
-  return `<div class="card skincard"><a href="${href}" class="skin3d" data-srcs="${esc(JSON.stringify(srcs))}"><div class="skin3dmsg">3D 加载中…</div><span class="skin3dbadge">3D</span></a><h3>${esc(cut(x.title, 22))}</h3><div class="row">${badge(x.local ? (x.variant === 'slim' ? '纤细' : '经典') : '推荐', x.local ? 'b' : 'c')}${x.cat_name ? badge(x.cat_name) : ''}${x.likes ? `<span class="tiny muted">♥ ${fmtNum(x.likes)}</span>` : ''}</div><div class="row" style="margin-top:11px"><a class="btn btn-sm btn-primary" data-no-spa href="${esc(dl)}">下载</a><button class="btn btn-sm" data-copy="${esc(direct || '')}">直链</button></div></div>`;
+  return `<div class="card skincard"><a href="${href}" class="skin3d" data-srcs="${esc(JSON.stringify(srcs))}"><div class="skin3dmsg">3D 加载中…</div><span class="skin3dbadge">3D</span></a><h3>${esc(cut(x.title, 22))}</h3><div class="row">${badge(x.local ? (x.variant === 'slim' ? '纤细' : '经典') : '推荐', x.local ? 'b' : 'c')}${x.cat_name ? badge(x.cat_name) : ''}${x.likes ? `<span class="tiny muted">${fmtNum(x.likes)} 赞</span>` : ''}</div><div class="row" style="margin-top:11px"><a class="btn btn-sm btn-primary" data-no-spa href="${esc(dl)}">下载</a><button class="btn btn-sm" data-copy="${esc(direct || '')}">直链</button></div></div>`;
 }
 
 export async function home(ctx) {
@@ -93,7 +93,7 @@ export async function home(ctx) {
   const base = `/?${new URLSearchParams({ sort, ...(cat ? { category: cat } : {}), ...(q ? { q } : {}) }).toString()}`;
   const tabs = `<a href="/" class="${!cat ? 'on' : ''}">全部</a>` + cats.map(x => `<a href="/?category=${encodeURIComponent(x.slug)}" class="${cat === x.slug ? 'on' : ''}">${esc(x.name)}</a>`).join('');
   const body = `<div class="between" style="margin-bottom:14px"><div><h1 style="margin:0;font-size:23px">${esc(s.site_name || 'xfan mc')}</h1><div class="muted small">${esc(s.site_tagline || '')} · 共 ${total} 篇帖子</div></div><a class="btn btn-primary btn-sm" href="/forum/new">发帖</a></div>
-${s.announcement ? `<div class="notice">📢 ${esc(s.announcement)}</div>` : ''}
+${s.announcement ? `<div class="notice">${esc(s.announcement)}</div>` : ''}
 <div class="tabs">${tabs}</div>
 <form class="filters" method="get" action="/" style="grid-template-columns:1fr auto" data-spa-form><input type="hidden" name="sort" value="${esc(sort)}">${cat ? `<input type="hidden" name="category" value="${esc(cat)}">` : ''}<input name="q" value="${esc(q)}" placeholder="搜索帖子…"><button class="btn" type="submit">搜索</button></form>
 ${sortBar(base, sort, SORTS)}
@@ -142,7 +142,7 @@ export async function forumNew(ctx) {
 ${field({ label: '标题', name: 'title', required: true, placeholder: '一句话说清主题' })}
 ${field({ label: '板块', name: 'category_id', options: [['', '未分类'], ...cats.map(c => [c.id, c.name])] })}
 ${field({ label: '正文（支持 Markdown）', name: 'content', textarea: true, required: true, placeholder: '支持标题、列表、粗体、链接、代码块与图片 / 视频 / 音频' })}
-<details class="fold mediabox" open><summary>🖼 插入图片 / 视频 / 音频</summary><div class="foldbody" data-media-box>
+<details class="fold mediabox" open><summary>插入图片 / 视频 / 音频</summary><div class="foldbody" data-media-box>
 <div class="row" style="margin-bottom:10px"><input class="mediaurl" data-media-url placeholder="粘贴图片 / 视频 / 音频直链"><button class="btn btn-sm btn-primary" type="button" data-media-add>插入链接</button></div>
 <div class="row"><input type="file" class="mediafile" data-media-file accept="image/*,video/*,audio/*"><button class="btn btn-sm" type="button" data-media-retry style="display:none">重试</button></div>
 <div class="hint" data-media-status>支持 PNG/JPG/GIF/WebP、MP4/WebM、MP3/OGG/WAV/M4A；可填外链，或选择文件直传存储桶。</div>
@@ -177,7 +177,7 @@ function filterForm(o, meta, action, forceOpen = false) {
   const versionOpts = [['', '全部版本'], ...meta.versions.map(x => [x, x])];
   const sortOpts = [['relevance', '相关度'], ['downloads', '下载量'], ['follows', '关注数'], ['newest', '最新发布'], ['updated', '最近更新']];
   const active = ['q', 'category', 'loader', 'version'].filter(k => o[k]).length + (o.index && o.index !== 'relevance' ? 1 : 0);
-  return `<details class="filterfold" ${active || forceOpen ? 'open' : ''}><summary><span class="row" style="gap:8px">⚙ 筛选${active ? badge(`${active} 项条件`, 'b') : ''}</span><span class="tiny muted">${active ? '收起' : '展开设置条件'}</span></summary>
+  return `<details class="filterfold" ${active || forceOpen ? 'open' : ''}><summary><span class="row" style="gap:8px">筛选${active ? badge(`${active} 项条件`, 'b') : ''}</span><span class="tiny muted">${active ? '收起' : '展开设置条件'}</span></summary>
 <form class="filters modfilters" method="get" action="${action}" data-spa-form><input type="hidden" name="sort" value="${esc(o.sort || 'mix')}">
 <div><label>关键词</label><input name="q" value="${esc(o.q || '')}" placeholder="搜索模组…"></div>
 ${opt('source', '来源', [['local', '本站'], ['modrinth', 'Modrinth'], ['curseforge', 'CurseForge'], ['all', '聚合全部']], o.source)}
@@ -287,7 +287,7 @@ function versionFolds(files) {
   arr.forEach(g => g.files.sort((a, b) => b.ts - a.ts || b.id.localeCompare(a.id)));
   return `<div class="dlarea"><div class="dltools"><label class="dlcheck"><input type="checkbox" data-dl-official> 仅展示 MC 正式版</label><input class="dlsearch" data-dl-version placeholder="搜索 MC 版本"></div><div class="vfoldlist">${arr.map((g, i) => `<details class="fold vfold" ${i === 0 ? 'open' : ''}>
 <summary><span class="vfmc">${esc(g.mc)}</span>${badge(g.ld, 'b')}<span class="tiny muted">${g.files.length} 个文件</span><span class="tiny muted">${g.files[0].ts ? timeAgo(Math.floor(g.files[0].ts / 1000)) : ''}</span></summary>
-<div class="foldbody"><div class="list">${g.files.map(f => `<div class="item vfile"><div class="body"><h3 class="vname">${verHtml(`[${g.mc}] ${f.label}${f.file ? ` · ${f.file}` : ''}`)}</h3><p>⬇ ${fmtNum(f.downloads)} · ${f.ts ? timeAgo(Math.floor(f.ts / 1000)) : '—'} · ${f.stable} · ${fmtSize(f.size)}</p></div><div class="vfileacts">${f.direct ? `<button class="btn btn-sm" data-copy="${esc(f.direct)}">直链</button>` : ''}${f.url ? `<a class="btn btn-sm btn-primary" data-no-spa download href="${esc(f.url)}"${/^https?:/.test(f.url) ? ' target="_blank" rel="noopener"' : ''}>下载</a>` : badge('无直链', 'w')}</div></div>`).join('')}</div></div>
+<div class="foldbody"><div class="list">${g.files.map(f => `<div class="item vfile"><div class="body"><h3 class="vname">${verHtml(`[${g.mc}] ${f.label}${f.file ? ` · ${f.file}` : ''}`)}</h3><p>${fmtNum(f.downloads)} 下载 · ${f.ts ? timeAgo(Math.floor(f.ts / 1000)) : '—'} · ${f.stable} · ${fmtSize(f.size)}</p></div><div class="vfileacts">${f.direct ? `<button class="btn btn-sm" data-copy="${esc(f.direct)}">直链</button>` : ''}${f.url ? `<a class="btn btn-sm btn-primary" data-no-spa download href="${esc(f.url)}"${/^https?:/.test(f.url) ? ' target="_blank" rel="noopener"' : ''}>下载</a>` : badge('无直链', 'w')}</div></div>`).join('')}</div></div>
 </details>`).join('')}</div></div>`;
 }
 
@@ -328,7 +328,7 @@ ${sectionHead('下载 / 版本文件', '按 MC 版本 + 加载器分组，展开
 
 async function skinItems(ctx) {
   const [local, featured] = await Promise.all([
-    skinSearch(ctx, { limit: 40 }),
+    skinSearch(ctx, { limit: 40, category: ctx.query.get('category') || '', q: ctx.query.get('q') || '' }),
     littleskinFeatured(ctx.env, 20, Math.max(1, Number(ctx.query.get('page') || 1))),
   ]);
   return [
@@ -340,9 +340,16 @@ async function skinItems(ctx) {
 export async function skinsIndex(ctx) {
   const items = await skinItems(ctx);
   const cats = await categories(ctx, 'skin');
-  const tabs = `<a href="/skins" class="on">全部</a>` + cats.map(c => badge(c.name)).join('');
-  const body = `<div class="between" style="margin-bottom:16px"><div><h1 style="margin:0">皮肤库</h1><div class="muted small">${items.length} 个材质 · 推荐皮肤实时拉取自 LittleSkin，3D 预览，本站不转存</div></div><a class="btn btn-primary btn-sm" href="/skins/publish">发布皮肤</a></div>
-<div class="tabs">${tabs}</div>
+  const cat = ctx.query.get('category') || '', q = ctx.query.get('q') || '';
+  const tabs = `<a href="/skins" class="${!cat ? 'on' : ''}">全部</a>` + cats.map(c => `<a href="/skins?category=${encodeURIComponent(c.slug)}" class="${cat === c.slug || cat === c.name ? 'on' : ''}">${esc(c.name)}</a>`).join('');
+  const active = (cat ? 1 : 0) + (q ? 1 : 0);
+  const fold = `<details class="filterfold" ${active || ['category', 'q'].some(k => ctx.query.has(k)) ? 'open' : ''}><summary><span>筛选${active ? badge(`${active} 项条件`, 'b') : ''}</span><span class="tiny muted">${active ? '收起' : '展开设置条件'}</span></summary>
+<form class="filters skinfilters" method="get" action="/skins" data-spa-form>
+<div><label>关键词</label><input name="q" value="${esc(q)}" placeholder="搜索皮肤…"></div>
+<div><label>分类</label><select name="category"><option value="">全部分类</option>${cats.map(c => `<option value="${esc(c.slug)}" ${cat === c.slug || cat === c.name ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>
+<div><label>操作</label><button class="btn btn-primary" type="submit">筛选</button></div></form></details>`;
+  const body = `<div class="between" style="margin-bottom:12px"><div><h1 style="margin:0">皮肤库</h1><div class="muted small">${items.length} 个材质 · 推荐皮肤实时拉取自 LittleSkin，3D 预览，本站不转存</div></div><a class="btn btn-primary btn-sm" href="/skins/publish">发布皮肤</a></div>
+${fold}<div class="tabs">${tabs}</div>
 <div class="grid skingrid">${items.length ? items.map(x => skinCard(x, ctx.env)).join('') : empty('暂时无法获取推荐皮肤，请稍后刷新')}</div>`;
   return await page(ctx, { title: '皮肤', crumb: '皮肤', activePath: '/skins', body });
 }
