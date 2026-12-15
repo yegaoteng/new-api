@@ -192,7 +192,7 @@ if(f&&!confirm(f.getAttribute('data-confirm')||'确定继续？'))ev.preventDefa
 });
 addEventListener('popstate',function(){nav(location.pathname+location.search,false);});
 function mediaMd(name,url){
-var u=String(url||'').trim();if(!/^(https?:\/\/|\/)/i.test(u))return '';
+var u=String(url||'').trim();if(!/^(https?:\\/\\/|\\/)/i.test(u))return '';
 var label=String(name||'').split(']').join(' ').split('[').join(' ').split('\\n').join(' ').split('\\r').join(' ').slice(0,80)||'媒体';
 return /\\.(png|jpe?g|gif|webp|avif|bmp|svg)(\\?|#|$)/i.test(u)?'!['+label+']('+u+')':'['+label+']('+u+')';
 }
@@ -258,6 +258,8 @@ status.textContent='已上传：'+f.name;toast('上传完成，可提交发布')
 });
 
 d.addEventListener('submit',function(ev){
+var gf=ev.target.closest('form[data-spa-form]');
+if(gf){ev.preventDefault();var qp=new URLSearchParams();new FormData(gf).forEach(function(v,k){if(String(v).trim()!=='')qp.set(k,String(v));});var act=gf.getAttribute('action')||location.pathname;nav(act+(qp.toString()?'?'+qp.toString():''));return;}
 var form=ev.target.closest('[data-json-form]');if(!form)return;
 ev.preventDefault();
 var btn=form.querySelector('[type=submit]');if(btn)btn.disabled=true;

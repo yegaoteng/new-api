@@ -29,6 +29,18 @@ function modRow(x) {
   return `<a class="modrow" href="${href}">${x.icon ? `<img class="mi" src="${esc(x.icon)}" alt="" loading="lazy">` : '<div class="mi"></div>'}<div class="mt"><b>${esc(cut(x.title, 46))}</b><span>${esc(cut(x.summary, 90))}</span></div><div class="mr">${badge(srcLabel(x.source), tone)}<span class="tiny muted">${fmtNum(x.downloads)}</span></div></a>`;
 }
 
+function excerpt(s, n) {
+  const vid = /\.(mp4|webm|mov|m4v|ogv)(\?|#|$)/i, aud = /\.(mp3|ogg|wav|m4a|aac|flac|opus)(\?|#|$)/i, img = /\.(png|jpe?g|gif|webp|avif|bmp|svg)(\?|#|$)/i;
+  const t = String(s || '')
+    .replace(/```[\s\S]*?```/g, ' 💻代码 ')
+    .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, a, u) => vid.test(u) ? ' ▶视频 ' : aud.test(u) ? ' ♫音频 ' : img.test(u) ? ' 🖼图片 ' : ' ')
+    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, a, u) => vid.test(u) ? ` ▶视频 ${a}` : aud.test(u) ? ` ♫音频 ${a}` : a)
+    .replace(/https?:\/\/[^\s)]+/g, m => vid.test(m) ? ' ▶视频 ' : aud.test(m) ? ' ♫音频 ' : img.test(m) ? ' 🖼图片 ' : ' 🔗链接 ')
+    .replace(/[#>*`_~\[\]()]/g, ' ')
+    .replace(/\s+/g, ' ').trim();
+  return cut(t || '媒体内容', n);
+}
+
 function roleTag(p) {
   if (Number(p.uid) === 1) return badge('站长', 'b');
   if (p.role === 'admin' || p.role === 'owner') return badge('管理员', 'c');
@@ -36,11 +48,11 @@ function roleTag(p) {
 }
 
 function postCard(p) {
-  return `<a class="postcard" href="/forum/${p.id}"><h3>${p.pinned ? '📌 ' : ''}${esc(cut(p.title, 42))}</h3><p>${esc(cut(p.content, 76))}</p><div class="row"><span class="tiny muted">${esc(p.username || '匿名')}</span>${roleTag(p)}${p.cat_name ? badge(p.cat_name) : ''}<span class="tiny muted posttime">${timeAgo(p.created_at)} · ${p.views || 0} 浏览</span></div></a>`;
+  return `<a class="postcard" href="/forum/${p.id}"><h3>${p.pinned ? '📌 ' : ''}${esc(cut(p.title, 42))}</h3><p>${esc(excerpt(p.content, 76))}</p><div class="row"><span class="tiny muted">${esc(p.username || '匿名')}</span>${roleTag(p)}${p.cat_name ? badge(p.cat_name) : ''}<span class="tiny muted posttime">${timeAgo(p.created_at)} · ${p.views || 0} 浏览</span></div></a>`;
 }
 
 function postItem(p) {
-  return `<a class="item" href="/forum/${p.id}"><div class="body"><h3>${p.pinned ? '📌 ' : ''}${esc(p.title)}</h3><p>${esc(cut(p.content, 110))}</p></div><div style="text-align:right;min-width:110px"><div class="tiny muted">${esc(p.username || '匿名')} ${roleTag(p)}</div><div class="tiny muted">${timeAgo(p.created_at)}</div><div class="row" style="justify-content:flex-end;margin-top:5px">${p.cat_name ? badge(p.cat_name) : ''}</div></div></a>`;
+  return `<a class="item" href="/forum/${p.id}"><div class="body"><h3>${p.pinned ? '📌 ' : ''}${esc(p.title)}</h3><p>${esc(excerpt(p.content, 110))}</p></div><div style="text-align:right;min-width:110px"><div class="tiny muted">${esc(p.username || '匿名')} ${roleTag(p)}</div><div class="tiny muted">${timeAgo(p.created_at)}</div><div class="row" style="justify-content:flex-end;margin-top:5px">${p.cat_name ? badge(p.cat_name) : ''}</div></div></a>`;
 }
 
 function skinSources(x, env) {
@@ -83,7 +95,7 @@ export async function home(ctx) {
   const body = `<div class="between" style="margin-bottom:14px"><div><h1 style="margin:0;font-size:23px">${esc(s.site_name || 'xfan mc')}</h1><div class="muted small">${esc(s.site_tagline || '')} · 共 ${total} 篇帖子</div></div><a class="btn btn-primary btn-sm" href="/forum/new">发帖</a></div>
 ${s.announcement ? `<div class="notice">📢 ${esc(s.announcement)}</div>` : ''}
 <div class="tabs">${tabs}</div>
-<form class="filters" method="get" action="/" style="grid-template-columns:1fr auto"><input name="q" value="${esc(q)}" placeholder="搜索帖子…"><button class="btn" type="submit">搜索</button></form>
+<form class="filters" method="get" action="/" style="grid-template-columns:1fr auto" data-spa-form><input type="hidden" name="sort" value="${esc(sort)}">${cat ? `<input type="hidden" name="category" value="${esc(cat)}">` : ''}<input name="q" value="${esc(q)}" placeholder="搜索帖子…"><button class="btn" type="submit">搜索</button></form>
 ${sortBar(base, sort, SORTS)}
 <div class="grid g4">${rows.length ? rows.map(postCard).join('') : empty('还没有帖子，去发第一篇吧')}</div>
 ${groupNav(base, group, nGroups)}`;
@@ -119,7 +131,7 @@ export async function forumIndex(ctx) {
   const tabs = `<a href="/forum" class="${!o.category ? 'on' : ''}">全部</a>` + cats.map(c => `<a href="/forum?category=${encodeURIComponent(c.slug)}" class="${o.category === c.slug ? 'on' : ''}">${esc(c.name)}</a>`).join('');
   const body = `<div class="between" style="margin-bottom:16px"><div><h1 style="margin:0">社区论坛</h1><div class="muted small">${r.total} 个讨论</div></div><a class="btn btn-primary" href="/forum/new">发布帖子</a></div>
 <div class="tabs">${tabs}</div>
-<form class="filters" method="get" action="/forum" style="grid-template-columns:1fr auto"><input name="q" value="${esc(o.q)}" placeholder="搜索帖子…"><button class="btn" type="submit">搜索</button></form>
+<form class="filters" method="get" action="/forum" style="grid-template-columns:1fr auto" data-spa-form><input name="q" value="${esc(o.q)}" placeholder="搜索帖子…"><button class="btn" type="submit">搜索</button></form>
 <div class="list">${r.items.length ? r.items.map(postItem).join('') : empty('没有找到帖子')}</div>${pageNav('/forum' + (o.q || o.category ? '?' + new URLSearchParams({ q: o.q, category: o.category }).toString() : ''), r)}`;
   return await page(ctx, { title: '帖子', crumb: '帖子', activePath: '/forum', body });
 }
@@ -166,7 +178,7 @@ function filterForm(o, meta, action, forceOpen = false) {
   const sortOpts = [['relevance', '相关度'], ['downloads', '下载量'], ['follows', '关注数'], ['newest', '最新发布'], ['updated', '最近更新']];
   const active = ['q', 'category', 'loader', 'version'].filter(k => o[k]).length + (o.index && o.index !== 'relevance' ? 1 : 0);
   return `<details class="filterfold" ${active || forceOpen ? 'open' : ''}><summary><span class="row" style="gap:8px">⚙ 筛选${active ? badge(`${active} 项条件`, 'b') : ''}</span><span class="tiny muted">${active ? '收起' : '展开设置条件'}</span></summary>
-<form class="filters modfilters" method="get" action="${action}">
+<form class="filters modfilters" method="get" action="${action}" data-spa-form><input type="hidden" name="sort" value="${esc(o.sort || 'mix')}">
 <div><label>关键词</label><input name="q" value="${esc(o.q || '')}" placeholder="搜索模组…"></div>
 ${opt('source', '来源', [['local', '本站'], ['modrinth', 'Modrinth'], ['curseforge', 'CurseForge'], ['all', '聚合全部']], o.source)}
 ${opt('category', '分类', catOpts, o.category)}
