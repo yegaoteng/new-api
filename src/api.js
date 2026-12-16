@@ -325,6 +325,15 @@ export async function yggdrasilMeta(ctx) {
 export async function textureProxy(ctx) {
   const { kind, ref } = ctx.params;
   let res = null;
+  if (kind === 'avatar') {
+    const b = ctx.env.LITTLESKIN_API_BASE || 'https://littleskin.cn';
+    res = await fetch(`${b}/avatar/${encodeURIComponent(ref)}?3d&size=512`, { headers: { 'user-agent': 'PrismMC/1.0' } }).catch(() => null);
+    if (res?.ok) {
+      const buf = await res.arrayBuffer();
+      return new Response(buf, { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=3600', 'access-control-allow-origin': '*' } });
+    }
+    return ctx.text('404', 404);
+  }
   if (kind === 'local') {
     const x = await ctx.database.get('SELECT * FROM skins WHERE id=?', [Number(ref)]);
     if (!x) return ctx.text('404', 404);

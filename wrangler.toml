@@ -23,8 +23,3 @@ CACHE_TTL = "600"
 binding = "DB"
 database_name = "xfan-db"
 database_id = "16150e56-2b1c-4be3-bb36-e0b699fafd6c"
-
-[[services]]
-binding = "PRISM"
-service = "prism"
-environment = "production"

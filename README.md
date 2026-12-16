@@ -23,7 +23,6 @@ npx wrangler secret put AUTH_CLIENT_SECRET
 npx wrangler secret put LITTLESKIN_CLIENT_SECRET
 npx wrangler secret put CURSEFORGE_API_KEY
 npx wrangler secret put ADMIN_IDS
-npx wrangler secret put INTERNAL_TOKEN
 npx wrangler deploy
 ```
 
@@ -56,7 +55,7 @@ npx wrangler deploy
 - 皮肤预览强制只用 3D：容器不再放静态图，skinview3d 与纹理均前端多源回退，SPA 进入详情页后重扫并延迟挂载；失败显示「点击重试」而非降级图片。
 - 模组库默认展示 20 个推荐项，卡片为图标一行的紧凑行式；详情页按「MC 版本 + 加载器」折叠分组，展开显示该组最新版，并展示支持版本、客户端/服务端、加载器与核心类型。
 - 皮肤库分类标签为真实链接（`/skins?category=...`），点击走 SPA 片段切换；「筛选」折叠与模组页共用 `folddown` 先快后缓向下平移动画，移动端筛选表单固定两列紧凑布局，站内 UI 不使用 emoji 装饰。
-- 3D 渲染按 LittleSkin 皮肤库同款 skinview3d 配置：模型自动识别经典/纤细、自动旋转、行走动画、透明背景、环境光 3 / 相机光 0.6、禁止缩放与平移但可拖动旋转。
+- 3D 渲染按 LittleSkin 皮肤库同款方式：`/tex/avatar/:tid` 同源代理 `littleskin.cn/avatar/{tid}?3d&size=512`，由 LittleSkin 服务端把皮肤映射到角色模型、透视投影、CPU 光栅化后输出 PNG，首屏即时显示、不依赖 WebGL 与外部 CDN；`/assets/skinview3d.js` 由 Worker 同源提供内置 UMD bundle，加载成功后在同位置覆盖可拖动旋转的 WebGL 模型（模型自动识别经典/纤细、自动旋转、行走动画、环境光 3 / 相机光 0.6），`data-srcs` 始终是原始皮肤纹理而非 3D 头像图。任何环节失败均保留服务端 3D 预览图。
 - 皮肤库手机端每行两个卡片，3D 模型可拖动旋转。skinview3d 与皮肤纹理均为**前端多源回退**：库依次尝试 jsdelivr / fastly / gcore / unpkg，纹理依次尝试 LittleSkin 主域 raw、textures、备用域、本站 `/tex/:kind/:ref` 兜底；成功前 canvas 隐藏，全部失败时降级为 LittleSkin 3D 头像图。正常路径不产生额外 Worker 请求。推荐皮肤直接从 LittleSkin 皮肤库按热度拉取，无需登记，本站不转存。
 - 模组详情页下载区按「MC 版本 + 加载器」分组折叠，默认展开第一组，展开后列出该组全部版本文件（文件名、下载量、时间、正式/测试版、大小、下载与直链），并提供「仅展示 MC 正式版」与「搜索 MC 版本」前端筛选。本地文件走 `/d/mod/:fileId` 每次重新签发有效链接；CurseForge 无直链时走 `/d/cf/:modId/:fileId` 由官方 download-url 接口换取临时链接后 302。
 - 模组页筛选默认折叠；本站无已发布模组时自动切换为聚合来源（Modrinth + CurseForge）展示推荐，无需手动切来源。
@@ -71,18 +70,11 @@ npx wrangler deploy
 - `POST /api/uploads/presign`、`POST /api/mods`、`POST /api/mods/:id/files`、`POST /api/skins`、`POST /api/external/import`
 - `GET /d/mod/:fileId`、`GET /d/skin/:id`、`GET /d/cf/:modId/:fileId`
 - `GET /api/littleskin/:type/:value`（type: skin/cape/raw/textures/csl）
-- `GET /tex/:kind/:ref`（同源 PNG 纹理代理，kind=local/ls，供 3D 预览加载）
+- `GET /tex/:kind/:ref`（同源 PNG 纹理代理，kind=local/ls/avatar，供 3D 预览加载）
+- `GET /assets/skinview3d.js`（同源 skinview3d UMD bundle）
 - `GET /textures/:hash`、`/raw/:id.png`、`/skin/:name.png`、`/cape/:name.png`、`/csl/:name.json`、`/api/yggdrasil`
-- `POST /internal/oauth/code`（供 service binding 调用）
 
-## Service Binding
+## 登录与 Service Binding
 
-其他 Worker 绑定本项目后可直接提交授权码：
+Auth Login 与 LittleSkin 都是标准 OAuth2 授权码模式：`/auth/login/:provider` 跳转到授权页，回调 `/auth/callback/:provider` 后由 Worker 直接 `fetch` 换取 token 与用户信息，全部走公网 HTTPS，**不需要任何 service binding**，也不需要 `INTERNAL_TOKEN`。`wrangler.toml` 里只保留 `DB` 一个绑定。
 
-```toml
-[[services]]
-binding = "PRISM"
-service = "prism"
-```
-
-调用 `PRISM.fetch('https://internal/internal/oauth/code', { method:'POST', body: JSON.stringify({ provider, code, state, next }) })`，响应会写入会话 Cookie。设置 `INTERNAL_TOKEN` secret 后需在请求头带 `x-internal-token`。

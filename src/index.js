@@ -1,11 +1,14 @@
 import { Router, createCtx, finalize } from './core.js';
 import { siteSettings } from './db.js';
-import { loadSession, requireLogin, requireAdmin, begin, callback, internalCode, logout } from './oauth.js';
+import { loadSession, requireLogin, requireAdmin, begin, callback, logout } from './oauth.js';
 import * as pages from './pages.js';
 import * as api from './api.js';
 import * as admin from './admin.js';
+import SKINLIB from './skinlib.js';
 
 const r = new Router();
+
+r.get('/assets/skinview3d.js', () => new Response(SKINLIB, { headers: { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'public, max-age=86400' } }));
 
 function guard(fn, level = 'user') {
   return async ctx => {
@@ -59,7 +62,6 @@ r.post('/api/mods/:id/edit', api.updateMod);
 r.post('/api/mods/:id/delete', api.deleteMod);
 r.post('/api/skins', api.createSkin);
 r.post('/api/external/import', api.importExternal);
-r.post('/internal/oauth/code', internalCode);
 
 r.get('/textures/:hash', api.compatTexture);
 r.get('/raw/:id.png', api.compatRaw);

@@ -205,19 +205,6 @@ export async function callback(ctx) {
   }
 }
 
-export async function internalCode(ctx) {
-  if (ctx.env.INTERNAL_TOKEN && ctx.req.headers.get('x-internal-token') !== ctx.env.INTERNAL_TOKEN) return ctx.json({ ok: false, error: 'forbidden' }, 403);
-  const body = await ctx.req.json().catch(() => ({}));
-  const provider = body.provider === 'littleskin' ? 'littleskin' : 'authlogin';
-  if (!body.code || !body.state) return ctx.json({ ok: false, error: 'missing_code' }, 400);
-  try {
-    const next = await finishLogin(ctx, provider, body.code, body.state, body.next);
-    return ctx.json({ ok: true, next });
-  } catch (e) {
-    return ctx.json({ ok: false, error: e.message }, 400);
-  }
-}
-
 export async function logout(ctx) {
   if (ctx.sid) await ctx.database.run('DELETE FROM sessions WHERE sid=?', [ctx.sid]);
   ctx.clearCookie('prism_sid');

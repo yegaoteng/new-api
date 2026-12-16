@@ -50,6 +50,7 @@ a{color:inherit;text-decoration:none}a:hover{color:var(--brand2)}img{max-width:1
 .skincard .btn-sm{padding:5px 9px;font-size:12px}
 .skin3d{position:relative;display:block;width:100%;max-width:100%;aspect-ratio:1/1;border-radius:13px;overflow:hidden;background:radial-gradient(circle at 50% 40%,rgba(139,124,255,.20),rgba(42,212,238,.06) 60%,transparent 75%),var(--surface2);margin-bottom:10px;touch-action:pan-y}
 .skin3dimg,.skinthumb3d{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;image-rendering:pixelated;transition:opacity .25s}
+.skin3dimg{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block;z-index:1;image-rendering:auto}
 .skin3dcanvas{position:absolute;inset:0;width:100%;height:100%;display:block;opacity:0;transition:opacity .3s;z-index:2}
 .skin3dmsg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:14px;font-size:12.5px;color:var(--muted);z-index:1;line-height:1.6}
 .skin3dmsg[hidden]{display:none}
@@ -188,7 +189,7 @@ busy=false;r.setAttribute('data-loading','0');dispatch('prism-load-end');
 d.addEventListener('click',function(ev){
 var sr=ev.target.closest('[data-skin-retry]');
 if(sr){ev.preventDefault();ev.stopPropagation();skinFallback=false;skinReady=false;
-d.querySelectorAll('.skin3d').forEach(function(el){delete el.dataset.mounted;var m=el.querySelector('.skin3dmsg');if(m){m.removeAttribute('data-skin-retry');m.textContent='3D 加载中…';m.hidden=false;}});
+d.querySelectorAll('.skin3d').forEach(function(el){delete el.dataset.mounted;var m=el.querySelector('.skin3dmsg');if(m){m.removeAttribute('data-skin-retry');m.hidden=true;}});
 loadSkinLib(0);return;}
 var a=ev.target.closest('a[href]');
 if(a){
@@ -306,11 +307,10 @@ toast('发布成功');nav(j.url||'/me');
 }).catch(function(e){toast(e.message);if(btn)btn.disabled=false;});
 });
 var SKIN_CDNS=[
-'https://cdn.jsdelivr.net/npm/skinview3d@3.4.1/bundles/skinview3d.min.js',
-'https://fastly.jsdelivr.net/npm/skinview3d@3.4.1/bundles/skinview3d.min.js',
-'https://gcore.jsdelivr.net/npm/skinview3d@3.4.1/bundles/skinview3d.min.js',
-'https://npm.elemecdn.com/skinview3d@3.4.1/bundles/skinview3d.min.js',
-'https://unpkg.com/skinview3d@3.4.1/bundles/skinview3d.min.js'
+'/assets/skinview3d.js',
+'https://cdn.jsdelivr.net/npm/skinview3d@3.4.1/bundles/skinview3d.bundle.js',
+'https://fastly.jsdelivr.net/npm/skinview3d@3.4.1/bundles/skinview3d.bundle.js',
+'https://unpkg.com/skinview3d@3.4.1/bundles/skinview3d.bundle.js'
 ];
 var skinIO=null,skinViewers=[],SKIN_MAX=6,skinReady=false,skinFallback=false,skinRetry=0,skinTried=0;
 function loadSkinLib(i){
@@ -325,8 +325,7 @@ function fallbackSkins(){
 skinFallback=true;
 d.querySelectorAll('.skin3d').forEach(function(el){
 var c=el.querySelector('canvas');if(c)c.remove();
-var m=el.querySelector('.skin3dmsg');
-if(m){m.hidden=false;m.textContent='重试';m.setAttribute('data-skin-retry','1');}
+var m=el.querySelector('.skin3dmsg');if(m){m.hidden=true;m.removeAttribute('data-skin-retry');}
 delete el.dataset.mounted;
 });
 }
@@ -355,7 +354,7 @@ if(i<0)return;
 var o=skinViewers[i];try{o.v.dispose();}catch(e){}try{o.cv.remove();}catch(e){}
 if(o.blob)URL.revokeObjectURL(o.blob);
 skinViewers.splice(i,1);delete el.dataset.mounted;
-var m=el.querySelector('.skin3dmsg');if(m&&!skinFallback){m.hidden=false;m.textContent='3D 加载中…';}
+var m=el.querySelector('.skin3dmsg');if(m)m.hidden=true;
 }
 function mountSkin(el){
 if(el.dataset.mounted||skinViewers.length>=SKIN_MAX||!skinReady||skinFallback)return;
@@ -381,7 +380,7 @@ return Promise.resolve(lp).then(function(){
 if(!el.isConnected)return dropSkin(el);
 rec.blob=url;cv.style.opacity='1';if(msg)msg.hidden=true;
 });
-}).catch(function(){dropSkin(el);var m2=el.querySelector('.skin3dmsg');if(m2){m2.hidden=false;m2.textContent='重试';m2.setAttribute('data-skin-retry','1');}});
+}).catch(function(){dropSkin(el);});
 }catch(e){try{cv.remove();}catch(x){}delete el.dataset.mounted;}
 }
 function observeSkins(){

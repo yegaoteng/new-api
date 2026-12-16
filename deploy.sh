@@ -30,6 +30,5 @@ put_secret AUTH_CLIENT_SECRET "als_xut-LqURVztDaO8gLfVsLL_u4ieKjWMGViFTioiK"
 put_secret LITTLESKIN_CLIENT_SECRET "Qyj6QPKuioRQQDEXfFsyameIrNVgKQK2305txoiI"
 put_secret CURSEFORGE_API_KEY "${CURSEFORGE_API_KEY:-}"
 put_secret ADMIN_IDS "${ADMIN_IDS:-}"
-put_secret INTERNAL_TOKEN "${INTERNAL_TOKEN:-}"
 
 "${W[@]}" deploy
