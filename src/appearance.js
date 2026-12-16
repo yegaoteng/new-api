@@ -1,0 +1,141 @@
+import { readBody, esc, nowSec, timeAgo } from './core.js';
+import { checkPublicCsrf } from './oauth.js';
+import { isOwner } from './oauth.js';
+import { audit } from './db.js';
+import { layout, badge, empty, sectionHead } from './ui.js';
+
+function page(ctx, o) { return layout(ctx, { ...o, settings: ctx.settings || {} }); }
+
+export const PALETTES = [
+  { slug: 'ink', name: '墨蓝', desc: '深空蓝紫 · 默认', sw: 'linear-gradient(120deg,#8b7cff,#2ad4ee)' },
+  { slug: 'sakura', name: '樱粉', desc: '淡红粒子 · 紫红粉渐变', sw: 'linear-gradient(120deg,#b06cff,#ff7ab8,#ffb3d1)' },
+  { slug: 'stone', name: '石青', desc: '青碧薄雾 · 冷石渐变', sw: 'linear-gradient(120deg,#2f8f9d,#8fd8c8)' },
+  { slug: 'peach', name: '桃红', desc: '暖桃光晕 · 珊瑚渐变', sw: 'linear-gradient(120deg,#ff6b8b,#ff9e7d)' },
+];
+
+export const TITLES = {
+  member: { name: '普通用户' },
+  explorer: { name: '社区探索者' },
+  admin: { name: '管理员' },
+  owner: { name: '站长' },
+};
+
+export function paletteOf(v) {
+  return PALETTES.some(p => p.slug === v) ? v : 'ink';
+}
+
+export function titleOf(row) {
+  const t = String(row?.active_title || '');
+  if (TITLES[t]) return t;
+  if (Number(row?.id) === 1 || row?.role === 'owner') return 'owner';
+  if (row?.role === 'admin') return 'admin';
+  return 'member';
+}
+
+export function titleHtml(row, uid) {
+  if (!row) return '';
+  const t = titleOf(row);
+  return `<span class="utitle t-${t}" data-uid="${Number(uid ?? row.id ?? 0)}">${esc(TITLES[t].name)}</span>`;
+}
+
+export async function unlockedTitles(ctx, uid, role, isFirst = false) {
+  const rows = await ctx.database.all('SELECT t.slug,t.name,t.sort FROM user_titles ut JOIN titles t ON t.slug=ut.title_slug WHERE ut.user_id=?', [uid]);
+  const set = new Set(rows.map(x => x.slug));
+  set.add('member');
+  if (isFirst || Number(uid) === 1 || role === 'owner') { set.add('owner'); set.add('admin'); }
+  if (role === 'admin') set.add('admin');
+  return [...set].map(slug => ({ slug, ...TITLES[slug] })).filter(x => x.name).sort((a, b) => Object.keys(TITLES).indexOf(a.slug) - Object.keys(TITLES).indexOf(b.slug));
+}
+
+export async function appearancePage(ctx) {
+  if (!ctx.user) return ctx.redirect('/login?next=/appearance');
+  const u = ctx.user;
+  const cur = paletteOf(u.palette);
+  const titles = await unlockedTitles(ctx, u.id, u.role, Number(u.id) === 1);
+  const active = titleOf(u);
+  const cards = PALETTES.map(p => `<button class="palcard ${p.slug === cur ? 'on' : ''}" type="button" data-palette="${p.slug}"><span class="palsw" style="background:${p.sw}"></span><b>${esc(p.name)}</b><span class="tiny muted">${esc(p.desc)}</span>${p.slug === cur ? '<span class="chip b">当前</span>' : ''}</button>`).join('');
+  const tlist = titles.map(t => `<button class="tcard ${t.slug === active ? 'on' : ''}" type="button" data-title="${t.slug}">${titleHtml({ active_title: t.slug }, u.id)}${t.slug === active ? '<span class="chip b">使用中</span>' : ''}</button>`).join('');
+  const body = `<h1 style="margin-top:0">个性化</h1><p class="muted small">主题会应用到整个站点的背景光晕、粒子、按钮与强调色；头衔会显示在帖子、模组发布页与个人资料中。</p>
+${sectionHead('主题', '默认当前主题为墨蓝，切换后立即生效')}<div class="palgrid">${cards}</div>
+${sectionHead('个性化头衔', '仅显示已解锁头衔，切换后立即生效')}<div class="tgrid">${tlist}</div>
+<div class="hint" style="margin-top:20px">头衔权限由站长在后台用户管理中勾选授予。</div>`;
+  return await page(ctx, { title: '个性化', crumb: '个性化', activePath: '/appearance', body });
+}
+
+async function gate(ctx, body) {
+  if (!ctx.user) return ctx.json({ ok: false, error: 'login_required' }, 401);
+  return await checkPublicCsrf(ctx, body?._csrf || ctx.req.headers.get('x-csrf-token')) ? null : ctx.json({ ok: false, error: 'csrf_invalid' }, 403);
+}
+
+export async function setPalette(ctx) {
+  const b = await readBody(ctx);
+  const g = await gate(ctx, b);
+  if (g) return g;
+  const v = paletteOf(b.palette);
+  await ctx.database.run('UPDATE users SET palette=? WHERE id=?', [v, ctx.user.id]);
+  return ctx.json({ ok: true, palette: v });
+}
+
+export async function setTitle(ctx) {
+  const b = await readBody(ctx);
+  const g = await gate(ctx, b);
+  if (g) return g;
+  const v = String(b.title || '');
+  const list = await unlockedTitles(ctx, ctx.user.id, ctx.user.role, Number(ctx.user.id) === 1);
+  if (!list.some(t => t.slug === v)) return ctx.json({ ok: false, error: 'title_locked' }, 403);
+  await ctx.database.run('UPDATE users SET active_title=? WHERE id=?', [v, ctx.user.id]);
+  await audit(ctx, 'title:switch', v);
+  return ctx.json({ ok: true, title: v, name: TITLES[v].name });
+}
+
+export async function unlockEgg(ctx) {
+  const b = await readBody(ctx);
+  const g = await gate(ctx, b);
+  if (g) return g;
+  await ctx.database.run('INSERT OR IGNORE INTO user_titles(user_id,title_slug) VALUES(?,?)', [ctx.user.id, 'explorer']);
+  await audit(ctx, 'title:egg', 'explorer');
+  return ctx.json({ ok: true, title: 'explorer', name: TITLES.explorer.name });
+}
+
+function whitelist(ctx) {
+  const s = String(ctx.settings?.link_whitelist || '');
+  const hosts = s.split(/[\s,]+/).map(x => x.trim().toLowerCase()).filter(Boolean);
+  try { hosts.push(new URL(ctx.env.BASE_URL || 'https://localhost').hostname.toLowerCase()); } catch { }
+  return hosts;
+}
+
+function allowed(host, hosts) {
+  const h = String(host || '').toLowerCase();
+  return hosts.some(w => h === w || h.endsWith(`.${w}`));
+}
+
+export function whitelistText(ctx) {
+  return whitelist(ctx).join(',');
+}
+
+export async function goPage(ctx) {
+  const u = String(ctx.query.get('u') || '');
+  let host = '';
+  try { host = new URL(u).hostname; } catch { return ctx.redirect('/'); }
+  if (allowed(host, whitelist(ctx)) || ctx.query.get('confirm') === '1') return ctx.redirect(u, 302);
+  const body = `<div class="panel" style="max-width:620px;margin:30px auto">
+<h2 style="margin-top:0">站外链接提示</h2>
+<p class="muted small">该链接非本站链接，请注意您的隐私安全，确认前往吗？</p>
+<div class="notice mono" style="word-break:break-all">${esc(u)}</div>
+<div class="row" style="margin-top:18px"><a class="btn" href="/">留在本站</a><button class="btn" data-copy="${esc(u)}">复制链接</button><a class="btn btn-primary" data-no-spa href="/go?u=${encodeURIComponent(u)}&confirm=1" rel="noopener">继续前往</a></div></div>`;
+  return await page(ctx, { title: '站外链接提示', crumb: '跳转提示', body });
+}
+
+export async function mailPage(ctx) {
+  if (!ctx.user) return ctx.redirect('/login?next=/mail');
+  const rows = await ctx.database.all('SELECT * FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 100', [ctx.user.id]);
+  const body = `<h1 style="margin-top:0">站内邮件</h1><p class="muted small">举报受理结果、欢迎消息与后台推送都会出现在这里。</p>
+<div class="row" style="margin-bottom:14px"><button class="btn btn-sm" type="button" data-mail-read data-id="0">全部标为已读</button></div>
+<div class="list">${rows.length ? rows.map(n => `<div class="item mailitem ${n.read_at ? 'read' : ''}"><div class="body"><h3>${esc(n.title)}${n.read_at ? '' : '<span class="chip b">未读</span>'}</h3><p style="white-space:pre-wrap;white-space:normal;overflow:visible">${esc(n.body)}</p><div class="tiny muted" style="margin-top:6px">${timeAgo(n.created_at)}</div></div>${n.read_at ? '' : `<button class="btn btn-sm" type="button" data-mail-read data-id="${n.id}">已读</button>`}</div>`).join('') : empty('暂无邮件')}</div>`;
+  return await page(ctx, { title: '站内邮件', crumb: '站内邮件', body });
+}
+
+export async function unreadCount(ctx, uid) {
+  const r = await ctx.database.get('SELECT COUNT(*) AS n FROM notifications WHERE user_id=? AND read_at IS NULL', [uid]);
+  return Number(r?.n || 0);
+}

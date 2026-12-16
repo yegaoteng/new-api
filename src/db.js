@@ -29,6 +29,17 @@ export async function writeSetting(ctx, key, value) {
 }
 
 export async function audit(ctx, action, detail = '') {
+  const t = Math.floor(Date.now() / 1000);
+  if (!ctx.__logPurge) {
+    ctx.__logPurge = 1;
+    try {
+      const r = await ctx.database.get("SELECT value FROM settings WHERE key='log_purge_at'");
+      if (t - Number(r?.value || 0) > 3600) {
+        await ctx.database.run('DELETE FROM audit_logs WHERE created_at < ?', [t - 15 * 86400]);
+        await ctx.database.run("INSERT INTO settings(key,value) VALUES('log_purge_at',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [String(t)]);
+      }
+    } catch { }
+  }
   await ctx.database.run('INSERT INTO audit_logs(user_id,action,detail,created_at) VALUES(?,?,?,?)', [ctx.user?.id || null, action, String(detail).slice(0, 500), Math.floor(Date.now() / 1000)]);
 }
 

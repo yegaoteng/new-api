@@ -43,7 +43,7 @@ export async function aggregateSearch(ctx, o = {}) {
     const order = { downloads: 'm.downloads DESC', newest: 'm.created_at DESC', updated: 'm.updated_at DESC', follows: 'm.downloads DESC', relevance: 'm.featured DESC, m.created_at DESC' }[effIndex] || 'm.featured DESC, m.created_at DESC';
     const c = await ctx.database.get(`SELECT COUNT(*) AS n FROM mods m LEFT JOIN categories c ON c.id=m.category_id WHERE ${where}`, b);
     const rows = await ctx.database.all(
-      `SELECT m.*, u.username, c.name AS cat_name FROM mods m LEFT JOIN users u ON u.id=m.user_id LEFT JOIN categories c ON c.id=m.category_id WHERE ${where} ORDER BY ${order} LIMIT ? OFFSET ?`,
+      `SELECT m.*, c.name AS cat_name FROM mods m LEFT JOIN categories c ON c.id=m.category_id WHERE ${where} ORDER BY ${order} LIMIT ? OFFSET ?`,
       [...b, size, offset]
     );
     total = Number(c?.n || 0);
@@ -83,7 +83,7 @@ export async function skinSearch(ctx, o = {}) {
   const where = w.join(' AND ');
   const c = await ctx.database.get(`SELECT COUNT(*) AS n FROM skins s LEFT JOIN categories c ON c.id=s.category_id WHERE ${where}`, b);
   const rows = await ctx.database.all(
-    `SELECT s.*, u.username, c.name AS cat_name FROM skins s LEFT JOIN users u ON u.id=s.user_id LEFT JOIN categories c ON c.id=s.category_id WHERE ${where} ORDER BY s.featured DESC, s.created_at DESC LIMIT ? OFFSET ?`,
+    `SELECT s.*, c.name AS cat_name FROM skins s LEFT JOIN categories c ON c.id=s.category_id WHERE ${where} ORDER BY s.featured DESC, s.created_at DESC LIMIT ? OFFSET ?`,
     [...b, size, offset]
   );
   const total = Number(c?.n || 0);
@@ -100,7 +100,7 @@ export async function forumList(ctx, o = {}) {
   const where = w.join(' AND ');
   const c = await ctx.database.get(`SELECT COUNT(*) AS n FROM posts p LEFT JOIN categories c ON c.id=p.category_id WHERE ${where}`, b);
   const rows = await ctx.database.all(
-    `SELECT p.*, u.username, u.avatar, u.role, u.id AS uid, c.name AS cat_name FROM posts p LEFT JOIN users u ON u.id=p.user_id LEFT JOIN categories c ON c.id=p.category_id WHERE ${where} ORDER BY p.pinned DESC, p.created_at DESC LIMIT ? OFFSET ?`,
+    `SELECT p.*, c.name AS cat_name FROM posts p LEFT JOIN categories c ON c.id=p.category_id WHERE ${where} ORDER BY p.pinned DESC, p.created_at DESC LIMIT ? OFFSET ?`,
     [...b, size, offset]
   );
   const total = Number(c?.n || 0);

@@ -23,6 +23,9 @@ npx wrangler secret put AUTH_CLIENT_SECRET
 npx wrangler secret put LITTLESKIN_CLIENT_SECRET
 npx wrangler secret put CURSEFORGE_API_KEY
 npx wrangler secret put ADMIN_IDS
+npx wrangler secret put BREVO_API_KEY
+# 可选，不配置也能完整运行
+npx wrangler secret put NEON_DATABASE_URL
 npx wrangler deploy
 ```
 
@@ -30,6 +33,8 @@ npx wrangler deploy
 
 - `https://<你的域名>/auth/callback/authlogin`
 - `https://<你的域名>/auth/callback/littleskin`
+
+旧库升级需额外在 D1 Console 执行 `migrate.sql`（新增邮箱验证码、头衔、通知表与用户偏好列）；全新数据库直接跑 `schema.sql` 即可。Brevo 的 `BREVO_API_KEY` 只经 secret 注入，发件邮箱与显示名在 `[vars]` 中，发信冷却 60 秒由服务端校验。
 
 ## 角色与后台
 
@@ -78,3 +83,42 @@ npx wrangler deploy
 
 Auth Login 与 LittleSkin 都是标准 OAuth2 授权码模式：`/auth/login/:provider` 跳转到授权页，回调 `/auth/callback/:provider` 后由 Worker 直接 `fetch` 换取 token 与用户信息，全部走公网 HTTPS，**不需要任何 service binding**，也不需要 `INTERNAL_TOKEN`。`wrangler.toml` 里只保留 `DB` 一个绑定。
 
+
+## 第 1 批：邮箱认证、个性化与跳转提示
+
+- **本地账号**：`/register` 邮箱验证码注册（用户名、验证码、密码、确认密码），`/login` 支持密码登录与验证码登录，账号可填用户名或邮箱。密码用 PBKDF2-SHA256 加盐存储，验证码只存 HMAC，10 分钟有效、最多试 5 次，发送冷却 60 秒由 `email_codes.sent_at` 服务端校验。邮件经 Brevo `POST https://api.brevo.com/v3/smtp/email` 发送。
+- **主题范围色**：`/appearance` 可切换墨蓝（默认）、樱粉、石青、桃红；每套覆盖背景、光晕、粒子色、按钮渐变与边框/表面色系，存 `users.palette`，切换后立即生效，未登录用 localStorage。
+- **个性化头衔**：默认「普通用户」；站长紫青渐变、管理员蓝金渐变、彩蛋「社区探索者」青色，全部带 2s 间隔泛光扫过。仅显示已解锁头衔（连续点击页脚 `by xfan` 5 次解锁彩蛋，或站长在后台用户管理勾选授予），切换后立即生效，帖子、回复、模组发布页与个人中心都会显示。
+- **站外跳转提示**：`/go?u=` 对非白名单外链显示提示页（沿用用户主题），可留在本站、复制链接、继续前往；白名单在后台「站点设置」的 `link_whitelist` 配置。
+- **站内邮件**：顶栏亮暗切换左侧的邮件入口，有未读时右上角红标；`/mail` 查看与标为已读。注册时会按 `welcome_notices`（多行，可配置多条）推送欢迎通知。
+- **导入发布页仅站长**：`/api/external/import` 服务端校验 `isOwner`，外部详情页仅站长显示「导入为发布页」表单。
+
+## 第 2 批：管理权、举报工作流与站内通知
+
+- **管理权**：侧栏「个性化」下方新增「管理权」入口（仅管理员/站长可见）。`/manage` 含待审审核、举报处理、用户查看三栏；管理员的用户查看只能看 IP、用户名、邮箱，不能封禁或删除。`adminAction` 对非站长仅放行 `review-approve`/`review-reject`。
+- **举报**：帖子详情页与本站上传的模组详情页有举报折叠栏（外部聚合模组不可举报）。提交后按模板推送「举报成功」通知，并进入全部管理的举报处理页：管理员 `/manage/reports`、站长 `/admin/reports`。
+- **处置**：删除帖子并加以警告 / 删除帖子并限制发帖时长（秒、分钟、小时、天、周、月）/ 仅删除帖子 / 驳回。任一管理处理后其它管理看到灰色折叠一行「已处理」、理由加删除线，展开可见处理人与结果；按方式自动发送「举报受理结果」通知。限制发帖由 `users.post_ban_until` 服务端校验，发帖与回复均拦截。
+- **后台推送**：用户管理折叠内有单用户推送，页面顶部有一键推送，站点设置里 `welcome_notices` 每行一条配置新用户加入通知；所有通知进顶栏站内邮件并带未读红标。
+
+旧库升级需再执行 `migrate2.sql`（新增 `reports` 表）；全新库直接跑 `schema.sql`。
+
+
+## 第 3 批：D1 / Neon 双后端（按用途分库）
+
+默认只使用 Cloudflare D1。**不配置 `NEON_DATABASE_URL` 时项目与之前完全一致**：不发生任何 Neon 请求、不增加变量、不需要额外绑定。Secret 可在 Dashboard 的 `Variables and Secrets` → `Secrets` 区随时添加或修改，代码每请求读 env，不用改代码或重新适配；删掉即回落 D1。
+
+**数据归属**
+- Cloudflare D1（固定）：`users`、`sessions`、`oauth_states`、`email_codes` 等登录凭据，以及 `settings`、`buckets`、`audit_logs`、`notifications`、`reports`、`titles`、`user_titles` 全部系统数据。**凭据永不写入 Neon**，Neon 故障也不影响登录。
+- Neon（仅内容）：`posts`、`comments`、`mods`、`mod_files`、`skins`、`categories`。`schema_neon.sql` 只建这 6 张表与对应索引。跨库用户字段（用户名、头像、头衔、角色）由查询层自动从 D1 补齐，业务代码无需关心。
+
+**D1 预留 5% 存储登录凭据**：内容写入上限为容量的 95%，剩余 5% 专供凭据表。容量默认按 D1 免费层**单库上限 500 MB** 计算（账户总存储 5 GB，Workers Paid 单库 10 GB），可用 `D1_CAPACITY_BYTES`（可选明文变量，单位字节）覆盖；D1 写入估算存 `settings.d1_used_est`，内容表与非内容表写入都会计入。未配置 Neon 且总估算达到 95%（即 475 MB）时，内容发布会被拒绝并提示配置 `NEON_DATABASE_URL`，凭据写入不受影响，剩余 25 MB 始终留给 `users`/`sessions`/`oauth_states`/`email_codes`。配置了 Neon 时，内容本来就不占 D1 空间。
+
+**后台操作日志保留 15 天**：`audit()` 按 `settings.log_purge_at` 每小时节流清理 `created_at` 超过 15 天的 `audit_logs`，日志仍留在 D1。
+
+**运行模式**（后台 → 数据库）：`auto`（默认；配置 Neon 后内容即刻走 Neon，凭据仍在 D1）、`d1`（内容也留 D1，同样受 95% 上限保护）、`neon`（内容走 Neon，凭据仍在 D1）。模式存 D1 的 `settings.db_backend`，不写 Neon。D1 真报容量/配额错误时，若 Neon 已配置则自动把内容切换到 Neon 并用 Neon 重试当前语句。
+
+**随时启用 Neon**：在 Neon 控制台复制连接串，写入 `NEON_DATABASE_URL` Secret，在 Neon SQL Editor 执行一次 `schema_neon.sql`（仅内容表），然后在后台「数据库」点「测试 Neon 连接」。auto 模式下无需切换模式即生效，也无需重新登录（凭据一直在 D1）。
+
+**实现**：走 Neon serverless driver 的 HTTP 协议（`POST https://<neon_host>/sql`，`Neon-Connection-String` 头，参数化 `query`/`params`），单请求一条 SQL，无需 npm 依赖、无需 Hyperdrive、无需额外绑定。适配层按 SQL 主表路由后端，并负责 `?` → `$1..$n`、`INSERT OR IGNORE` → `ON CONFLICT DO NOTHING`、`RETURNING id` → `last_row_id`、PG 数值字段转回 number，`all/get/run/batch` 接口对业务代码完全一致。
+
+切换只改变内容的读写位置，不迁移已有数据；两处内容互不合并，如需合并请手工导出导入。旧库可跑 `migrate3.sql`（可选，仅插入 `db_backend=auto` 设置项）。

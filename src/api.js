@@ -1,7 +1,8 @@
 import { readBody, nowSec } from './core.js';
 import { audit } from './db.js';
-import { checkCsrf, isAdmin } from './oauth.js';
+import { checkCsrf, isAdmin, isOwner } from './oauth.js';
 import { randomHex } from './crypto.js';
+import { banGuard } from './moderation.js';
 import { presignUpload, getBucket, publicUrl } from './s3.js';
 import { aggregateSearch, modCategories, skinSearch } from './search.js';
 import {
@@ -76,6 +77,7 @@ export async function createPost(ctx) {
   const title = String(b.title || '').trim().slice(0, 120);
   const content = String(b.content || '').trim().slice(0, 20000);
   if (!title || !content) return fail(ctx, 'missing_fields');
+  const bg = await banGuard(ctx, '发帖'); if (bg) return bg;
   const status = isAdmin(ctx) ? 'published' : 'pending';
   const r = await ctx.database.run('INSERT INTO posts(user_id,category_id,title,content,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)', [ctx.user.id, Number(b.category_id) || null, title, content, status, nowSec(), nowSec()]);
   const id = r?.meta?.last_row_id;
@@ -91,6 +93,7 @@ export async function createComment(ctx) {
   const p = await ctx.database.get('SELECT * FROM posts WHERE id=?', [Number(b.post_id)]);
   if (!p || !content) return fail(ctx, 'missing_fields');
   if (p.locked || p.status !== 'published' || ctx.settings?.allow_comment === '0') return fail(ctx, 'closed', 403);
+  const bg = await banGuard(ctx, '回复'); if (bg) return bg;
   await ctx.database.run('INSERT INTO comments(post_id,user_id,content,status,created_at) VALUES(?,?,?,?,?)', [p.id, ctx.user.id, content, 'published', nowSec()]);
   await ctx.database.run('UPDATE posts SET updated_at=? WHERE id=?', [nowSec(), p.id]);
   return ctx.json({ ok: true, url: `/forum/${p.id}` });
@@ -179,6 +182,7 @@ export async function importExternal(ctx) {
   const b = await readBody(ctx);
   const g = await gate(ctx, b);
   if (g) return g;
+  if (!isOwner(ctx)) return fail(ctx, 'owner_only', 403);
   const source = b.source === 'curseforge' ? 'curseforge' : 'modrinth';
   const id = String(b.id || '').slice(0, 120);
   if (!id) return fail(ctx, 'missing_fields');
@@ -288,8 +292,10 @@ export async function compatTexture(ctx) {
 }
 
 async function skinByName(ctx, name) {
-  return await ctx.database.get('SELECT * FROM skins WHERE slug=? OR title=? ORDER BY featured DESC, id DESC', [name, name]) ||
-    await ctx.database.get('SELECT s.* FROM skins s JOIN users u ON u.id=s.user_id WHERE u.username=? ORDER BY s.featured DESC,s.id DESC', [name]);
+  const hit = await ctx.database.get('SELECT * FROM skins WHERE slug=? OR title=? ORDER BY featured DESC, id DESC', [name, name]);
+  if (hit) return hit;
+  const u = await ctx.database.get('SELECT id FROM users WHERE username=?', [name]);
+  return u ? await ctx.database.get('SELECT * FROM skins WHERE user_id=? ORDER BY featured DESC, id DESC', [u.id]) : null;
 }
 
 export async function compatSkin(ctx) {

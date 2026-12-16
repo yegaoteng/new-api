@@ -4,7 +4,10 @@ import { loadSession, requireLogin, requireAdmin, begin, callback, logout } from
 import * as pages from './pages.js';
 import * as api from './api.js';
 import * as admin from './admin.js';
+import * as auth from './auth.js';
+import * as appearance from './appearance.js';
 import SKINLIB from './skinlib.js';
+import * as moderation from './moderation.js';
 
 const r = new Router();
 
@@ -19,6 +22,10 @@ function guard(fn, level = 'user') {
 
 r.get('/', pages.home);
 r.get('/login', pages.loginPage);
+r.get('/register', pages.registerPage);
+r.get('/go', appearance.goPage);
+r.get('/mail', guard(appearance.mailPage));
+r.get('/appearance', guard(appearance.appearancePage));
 r.get('/auth/login/:provider', begin);
 r.get('/auth/callback/:provider', callback);
 r.get('/auth/callback', callback);
@@ -54,6 +61,13 @@ r.get('/api/yggdrasil', api.yggdrasilMeta);
 r.post('/api/uploads/presign', api.presign);
 r.post('/api/forum/posts', api.createPost);
 r.post('/api/forum/comments', api.createComment);
+r.post('/api/auth/code', auth.requestCode);
+r.post('/api/auth/register', auth.register);
+r.post('/api/auth/login', auth.login);
+r.post('/api/mail/read', auth.readMail);
+r.post('/api/appearance/palette', appearance.setPalette);
+r.post('/api/appearance/title', appearance.setTitle);
+r.post('/api/appearance/egg', appearance.unlockEgg);
 r.post('/api/mods', api.createMod);
 r.post('/api/mods/:id/files', api.addModFile);
 r.post('/api/forum/posts/:id/edit', api.updatePost);
@@ -69,6 +83,11 @@ r.get('/skin/:name.png', api.compatSkin);
 r.get('/cape/:name.png', api.compatCape);
 r.get('/csl/:name.json', api.compatCsl);
 
+r.get('/manage', guard(moderation.managePage, 'admin'));
+r.get('/manage/:section', guard(moderation.managePage, 'admin'));
+r.post('/api/reports', moderation.createReport);
+r.post('/api/reports/:id/handle', moderation.handleReport);
+r.post('/api/admin/notify-push', moderation.notifyPush);
 r.get('/admin', guard(admin.adminPage, 'admin'));
 r.get('/admin/:section', guard(admin.adminPage, 'admin'));
 r.post('/admin/action/:name', admin.adminAction);
@@ -79,6 +98,7 @@ export default {
     const ctx = createCtx(req, env, url);
     try {
       await loadSession(ctx);
+      ctx.database.configure(await ctx.database.controlMode());
       ctx.settings = await siteSettings(ctx);
       let res = await r.handle(ctx);
       if (res === null) res = await pages.notFound(ctx);

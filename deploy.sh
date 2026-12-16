@@ -26,8 +26,10 @@ fi
 put_secret() { printf '%s' "$2" | "${W[@]}" secret put "$1" >/dev/null 2>&1 || true; }
 put_secret SESSION_SECRET "$SESSION_SECRET"
 put_secret MASTER_KEY "$MASTER_KEY"
-put_secret AUTH_CLIENT_SECRET "als_xut-LqURVztDaO8gLfVsLL_u4ieKjWMGViFTioiK"
-put_secret LITTLESKIN_CLIENT_SECRET "Qyj6QPKuioRQQDEXfFsyameIrNVgKQK2305txoiI"
+put_secret AUTH_CLIENT_SECRET "${AUTH_CLIENT_SECRET:-}"
+put_secret LITTLESKIN_CLIENT_SECRET "${LITTLESKIN_CLIENT_SECRET:-}"
+put_secret BREVO_API_KEY "${BREVO_API_KEY:-}"
+if [ -n "${NEON_DATABASE_URL:-}" ]; then put_secret NEON_DATABASE_URL "$NEON_DATABASE_URL"; fi
 put_secret CURSEFORGE_API_KEY "${CURSEFORGE_API_KEY:-}"
 put_secret ADMIN_IDS "${ADMIN_IDS:-}"
 

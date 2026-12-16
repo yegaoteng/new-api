@@ -102,7 +102,7 @@ export async function loadSession(ctx) {
   );
   if (!row || row.status !== 'active') return;
   ctx.sid = data.sid;
-  if (row.id === 1) row.role = 'owner';
+  if (row.id === 1) { row.role = 'owner'; if (!row.active_title || row.active_title === 'member') row.active_title = 'owner'; }
   ctx.user = row;
 }
 
@@ -134,6 +134,10 @@ export async function checkCsrf(ctx, token) {
   return constantTimeEqual(String(token || ''), await csrfToken(ctx));
 }
 
+export async function checkPublicCsrf(ctx, token) {
+  return constantTimeEqual(String(token || ''), await csrfToken(ctx));
+}
+
 function safeNext(v) {
   const s = String(v || '');
   return s.startsWith('/') && !s.startsWith('//') ? s : '/';
@@ -148,8 +152,8 @@ export async function upsertUser(ctx, provider, me) {
     return ex.id;
   }
   const r = await ctx.database.run(
-    'INSERT INTO users(provider,auth_id,username,email,avatar,role,status,created_at,last_login) VALUES(?,?,?,?,?,?,?,?,?)',
-    [provider, me.id, me.username, me.email, me.avatar ? String(me.avatar) : null, admin ? 'admin' : 'user', 'active', nowSec(), nowSec()]
+    'INSERT INTO users(provider,auth_id,username,email,avatar,role,active_title,status,created_at,last_login) VALUES(?,?,?,?,?,?,?,?,?,?)',
+    [provider, me.id, me.username, me.email, me.avatar ? String(me.avatar) : null, admin ? 'admin' : 'user', admin ? 'admin' : 'member', 'active', nowSec(), nowSec()]
   );
   let uid = r?.meta?.last_row_id;
   if (!uid) {

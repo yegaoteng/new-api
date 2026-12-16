@@ -5,6 +5,10 @@ import { buckets } from './s3.js';
 import { aggregateSearch, modCategories, skinSearch, forumList } from './search.js';
 import { modrinthProject, modrinthVersions, curseforgeMod, curseforgeFiles, littleskinUrl, littleskinFeatured } from './external.js';
 import { loginErrorText, isAdmin, isOwner } from './oauth.js';
+import { titleHtml } from './appearance.js';
+import { authForms } from './auth.js';
+import { banHint } from './moderation.js';
+import { csrfToken } from './oauth.js';
 
 function cut(s, n) {
   const t = String(s || '').replace(/\s+/g, ' ');
@@ -46,10 +50,16 @@ function avatarHtml(p, size = 26) {
   return `<span class="avatar" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.42)}px">${p?.avatar ? `<img class="avatar" src="${esc(p.avatar)}" width="${size}" height="${size}" alt="">` : esc(name)}</span>`;
 }
 
+async function reportBox(ctx, kind, targetId) {
+  if (!ctx.user) return '<div class="hint" style="margin-top:14px">登录后可举报</div>';
+  return `<details class="fold" style="margin-top:14px"><summary>举报</summary><div class="foldbody"><form action="/api/reports" data-json-form data-json-stay>
+<input type="hidden" name="_csrf" value="${esc(await csrfToken(ctx))}"><input type="hidden" name="kind" value="${kind}"><input type="hidden" name="target_id" value="${Number(targetId)}">
+<textarea name="reason" required minlength="4" maxlength="500" placeholder="请填写举报理由" style="width:100%;min-height:80px"></textarea>
+<button class="btn btn-sm btn-danger" type="submit" style="margin-top:8px">提交举报</button></form></div></details>`;
+}
+
 function roleTag(p) {
-  if (Number(p.uid) === 1) return badge('站长', 'b');
-  if (p.role === 'admin' || p.role === 'owner') return badge('管理员', 'c');
-  return '';
+  return titleHtml({ ...p, id: p.uid }, p.uid);
 }
 
 function postCard(p) {
@@ -97,7 +107,7 @@ export async function home(ctx) {
   const group = Math.min(nGroups, Math.max(1, Number(ctx.query.get('group') || 1)));
   const order = { hot: 'p.views DESC, p.created_at DESC', new: 'p.created_at DESC', mix: 'p.pinned DESC, (p.views * 2 + p.id) DESC' }[sort];
   const rows = await ctx.database.all(
-    `SELECT p.*,u.username,u.avatar,u.role,u.id AS uid,c.name AS cat_name FROM posts p LEFT JOIN users u ON u.id=p.user_id LEFT JOIN categories c ON c.id=p.category_id WHERE ${where} ORDER BY ${order} LIMIT ? OFFSET ?`,
+    `SELECT p.*,c.name AS cat_name FROM posts p LEFT JOIN categories c ON c.id=p.category_id WHERE ${where} ORDER BY ${order} LIMIT ? OFFSET ?`,
     [...b, size, (group - 1) * size]
   );
   const s = ctx.settings || {};
@@ -115,8 +125,14 @@ ${groupNav(base, group, nGroups)}`;
 
 export async function loginPage(ctx) {
   const err = loginErrorText(ctx.query.get('error'));
-  const body = `<div class="panel" style="max-width:520px;margin:20px auto"><h2 style="margin-top:0">登录</h2><p class="muted small">一个账号通行所有项目，登录后即可发帖、发布模组与皮肤。</p>${err ? `<div class="notice">${err}</div>` : ''}<div class="list" style="margin-top:20px"><a class="btn btn-primary" data-no-spa href="/auth/login/authlogin?next=${encodeURIComponent(ctx.query.get('next') || '/')}">使用 Auth Login 登录</a><a class="btn btn-cyan" data-no-spa href="/auth/login/littleskin?next=${encodeURIComponent(ctx.query.get('next') || '/')}">使用 LittleSkin 登录</a></div><div class="hint" style="margin-top:18px">登录后角色由认证中心资料自动创建。</div></div>`;
+  const next = encodeURIComponent(ctx.query.get('next') || '/');
+  const body = `<div class="panel" style="max-width:520px;margin:20px auto"><h2 style="margin-top:0">登录</h2><p class="muted small">一个账号通行所有项目，登录后即可发帖、发布模组与皮肤。</p>${err ? `<div class="notice">${err}</div>` : ''}${authForms(ctx, 'login')}<div class="row" style="margin-top:18px"><a class="btn btn-sm" data-no-spa href="/auth/login/authlogin?next=${next}">Auth Login</a><a class="btn btn-sm" data-no-spa href="/auth/login/littleskin?next=${next}">LittleSkin</a></div></div>`;
   return await page(ctx, { title: '登录', crumb: '登录', body });
+}
+
+export async function registerPage(ctx) {
+  const body = `<div class="panel" style="max-width:520px;margin:20px auto"><h2 style="margin-top:0">注册</h2><p class="muted small">使用邮箱验证码创建本站账号。</p>${authForms(ctx, 'register')}</div>`;
+  return await page(ctx, { title: '注册', crumb: '注册', body });
 }
 
 export async function mePage(ctx) {
@@ -127,7 +143,7 @@ export async function mePage(ctx) {
     ctx.database.all('SELECT * FROM skins WHERE user_id=? ORDER BY created_at DESC LIMIT 10', [u.id]),
   ]);
   const role = isOwner(ctx) ? '站长' : u.role === 'admin' ? '管理员' : '成员';
-  const body = `<div class="row" style="margin-bottom:22px"><span class="avatar" style="width:58px;height:58px;font-size:22px">${u.avatar ? `<img class="avatar" src="${esc(u.avatar)}" width="58" height="58" alt="">` : esc(String(u.username).slice(0, 1).toUpperCase())}</span><div><h2 style="margin:0">${esc(u.username)}</h2><div class="muted small">${esc(u.email || '')} · ${srcLabel(u.provider)} · ${esc(role)} · 加入于 ${timeAgo(u.created_at)}</div></div></div>
+  const body = `<div class="row" style="margin-bottom:22px"><span class="avatar" style="width:58px;height:58px;font-size:22px">${u.avatar ? `<img class="avatar" src="${esc(u.avatar)}" width="58" height="58" alt="">` : esc(String(u.username).slice(0, 1).toUpperCase())}</span><div><h2 style="margin:0">${esc(u.username)} ${titleHtml(u, u.id)}</h2><div class="muted small">${esc(u.email || '')} · ${srcLabel(u.provider)} · ${esc(role)} · 加入于 ${timeAgo(u.created_at)}</div></div></div>
 <div class="row" style="margin-bottom:24px"><a class="btn btn-primary btn-sm" href="/forum/new">发帖</a><a class="btn btn-sm" href="/mods/publish">发布模组</a><a class="btn btn-sm" href="/skins/publish">发布皮肤</a>${isAdmin(ctx) ? '<a class="btn btn-sm btn-ghost" href="/admin">后台</a>' : ''}<form method="post" action="/auth/logout" style="margin:0"><button class="btn btn-sm btn-ghost" data-no-spa type="submit">退出登录</button></form></div>
 ${sectionHead('我的帖子')}<div class="list">${posts.length ? posts.map(p => `<a class="item" href="/forum/${p.id}"><div class="body"><h3>${esc(p.title)}</h3><p>${esc(cut(p.content, 90))}</p></div><span class="tiny muted">${timeAgo(p.created_at)}</span></a>`).join('') : empty('还没有发帖')}</div>
 ${sectionHead('我的模组')}<div class="list">${mods.length ? mods.map(m => `<a class="item" href="/mods/${encodeURIComponent(m.slug)}"><div class="body"><h3>${esc(m.title)}</h3><p>${esc(cut(m.summary, 90))}</p></div><span class="chip ${m.status === 'approved' ? 'g' : 'w'}">${esc(m.status)}</span></a>`).join('') : empty('还没有发布模组')}</div>
@@ -149,7 +165,7 @@ export async function forumIndex(ctx) {
 
 export async function forumNew(ctx) {
   const cats = await categories(ctx, 'forum');
-  const body = `<div style="max-width:820px"><h1>发布帖子</h1><form class="panel" action="/api/forum/posts" data-json-form>
+  const body = `<div style="max-width:820px"><h1>发布帖子</h1>${banHint(ctx)}<form class="panel" action="/api/forum/posts" data-json-form>
 ${field({ label: '标题', name: 'title', required: true, placeholder: '一句话说清主题' })}
 ${field({ label: '板块', name: 'category_id', options: [['', '未分类'], ...cats.map(c => [c.id, c.name])] })}
 ${field({ label: '正文（支持 Markdown）', name: 'content', textarea: true, required: true, placeholder: '支持标题、列表、粗体、链接、代码块与图片 / 视频 / 音频' })}
@@ -164,11 +180,11 @@ ${field({ label: '正文（支持 Markdown）', name: 'content', textarea: true,
 
 export async function forumDetail(ctx) {
   const id = Number(ctx.params.id);
-  const p = await ctx.database.get('SELECT p.*,u.username,u.avatar,u.role,u.id AS uid,c.name AS cat_name FROM posts p LEFT JOIN users u ON u.id=p.user_id LEFT JOIN categories c ON c.id=p.category_id WHERE p.id=?', [id]);
+  const p = await ctx.database.get('SELECT p.*,c.name AS cat_name FROM posts p LEFT JOIN categories c ON c.id=p.category_id WHERE p.id=?', [id]);
   if (!p) return await notFound(ctx);
   if (p.status === 'pending' && !isAdmin(ctx) && ctx.user?.id !== p.user_id) return await notFound(ctx);
   await ctx.database.run('UPDATE posts SET views=views+1 WHERE id=?', [id]);
-  const cs = await ctx.database.all('SELECT c.*,u.username,u.avatar,u.role,u.id AS uid FROM comments c LEFT JOIN users u ON u.id=c.user_id WHERE c.post_id=? AND c.status=? ORDER BY c.created_at ASC', [id, 'published']);
+  const cs = await ctx.database.all('SELECT c.* FROM comments c WHERE c.post_id=? AND c.status=? ORDER BY c.created_at ASC', [id, 'published']);
   const mine = !!ctx.user && (ctx.user.id === p.user_id || isAdmin(ctx));
   const replyBtn = ctx.user && !p.locked ? `<button class="btn btn-sm btn-primary" type="button" data-reply-open>写下回复</button>` : '';
   const replyForm = ctx.user && !p.locked ? `<div class="replybox" data-reply-box hidden><form class="panel" action="/api/forum/comments" data-json-form><input type="hidden" name="post_id" value="${p.id}">${field({ label: '写下回复', name: 'content', textarea: true, required: true })}<button class="btn btn-primary btn-sm" type="submit">回复</button></form></div>` : '';
@@ -177,8 +193,8 @@ export async function forumDetail(ctx) {
 <div class="panel"><div class="between" style="margin-bottom:12px"><div class="row">${p.cat_name ? badge(p.cat_name, 'b') : ''}${avatarHtml(p, 28)}<span class="tiny muted">${esc(p.username || '匿名')}</span>${roleTag(p)}</div><span class="tiny muted">${timeAgo(p.created_at)} · ${p.views} 浏览</span></div><h1 style="margin:0 0 18px">${esc(p.title)}</h1><div class="mdcontent">${md(p.content)}</div></div>
 ${sectionHead(`${cs.length} 条回复`, '', replyBtn)}
 <div class="list">${cs.length ? cs.map(c => `<div class="item">${avatarHtml(c, 34)}<div class="body"><div class="tiny muted row">${esc(c.username || '匿名')} ${roleTag(c)} <span style="margin-left:auto">${timeAgo(c.created_at)}</span></div><div style="margin-top:5px">${md(c.content)}</div></div></div>`).join('') : empty('还没有回复')}</div>
-${replyForm}${p.locked ? '<div class="notice" style="margin-top:18px">该帖已锁定</div>' : ''}${!ctx.user ? '<div class="notice" style="margin-top:18px">登录后即可回复</div>' : ''}
-</div><aside class="sidebox"><div class="muted small">帖子信息</div><div class="row" style="margin-top:10px">${badge(p.status === 'published' ? '正常' : p.status, p.status === 'published' ? 'g' : 'w')}${p.pinned ? badge('置顶', 'c') : ''}${p.locked ? badge('锁定', 'r') : ''}</div><div class="hint">发布于 ${new Date(p.created_at * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC</div><div class="row" style="margin-top:14px"><a class="btn btn-sm" href="/forum">返回列表</a></div>${ownerActions}</aside></div>`;
+${banHint(ctx)}${replyForm}${p.locked ? '<div class="notice" style="margin-top:18px">该帖已锁定</div>' : ''}${!ctx.user ? '<div class="notice" style="margin-top:18px">登录后即可回复</div>' : ''}
+</div><aside class="sidebox"><div class="muted small">帖子信息</div><div class="row" style="margin-top:10px">${badge(p.status === 'published' ? '正常' : p.status, p.status === 'published' ? 'g' : 'w')}${p.pinned ? badge('置顶', 'c') : ''}${p.locked ? badge('锁定', 'r') : ''}</div><div class="hint">发布于 ${new Date(p.created_at * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC</div><div class="row" style="margin-top:14px"><a class="btn btn-sm" href="/forum">返回列表</a></div>${ownerActions}${await reportBox(ctx, 'post', p.id)}</aside></div>`;
   return await page(ctx, { title: p.title, crumb: '帖子', activePath: '/forum', body });
 }
 
@@ -270,7 +286,7 @@ async function bucketOptions(ctx, kind) {
 export async function modsPublish(ctx) {
   const cats = await categories(ctx, 'mod');
   const [bo, n] = await bucketOptions(ctx, 'mod');
-  const body = `<div style="max-width:880px"><h1>发布模组</h1><p class="muted small">文件直传你配置的存储桶，不经过 Worker；发布后可获得详情页与下载直链。</p>
+  const body = `<div style="max-width:880px"><div class="row" style="margin-bottom:6px">${titleHtml(ctx.user, ctx.user.id)}</div><h1>发布模组</h1><p class="muted small">文件直传你配置的存储桶，不经过 Worker；发布后可获得详情页与下载直链。</p>
 ${n === 0 ? '<div class="notice">尚未配置存储桶，请联系管理员在后台添加。</div>' : ''}
 <form class="panel" action="/api/mods" data-json-form>
 <div class="grid g2"><div>${field({ label: '名称', name: 'title', required: true, placeholder: '模组显示名称' })}</div><div>${field({ label: '自定义路径（可选）', name: 'slug', placeholder: '留空自动生成' })}</div></div>
@@ -348,7 +364,7 @@ function versionFolds(files) {
 }
 
 export async function modsDetail(ctx) {
-  const m = await ctx.database.get('SELECT m.*,u.username,c.name AS cat_name FROM mods m LEFT JOIN users u ON u.id=m.user_id LEFT JOIN categories c ON c.id=m.category_id WHERE m.slug=?', [ctx.params.slug]);
+  const m = await ctx.database.get('SELECT m.*,c.name AS cat_name FROM mods m LEFT JOIN categories c ON c.id=m.category_id WHERE m.slug=?', [ctx.params.slug]);
   if (!m) return await notFound(ctx);
   if (m.status !== 'approved' && !isAdmin(ctx) && ctx.user?.id !== m.user_id) return await notFound(ctx);
   const files = await ctx.database.all('SELECT * FROM mod_files WHERE mod_id=? ORDER BY id DESC', [m.id]);
@@ -364,7 +380,7 @@ export async function modsDetail(ctx) {
 </div></div>
 ${sectionHead('下载', '按 MC 版本 + 加载器分组，展开查看该组全部版本')}${versionFolds(normalizeFiles(files, 'local', m.id, m.environment || 'both'))}
 ${m.body ? `${sectionHead('详情')}<div class="panel mdcontent">${md(m.body)}</div>` : ''}
-</div><aside class="sidebox"><div class="muted small">简介</div><p class="muted small" style="margin:8px 0 0">${esc(cut(m.summary || m.body || '暂无项目简介', 220))}</p><div class="muted small" style="margin-top:18px">相关链接</div><div class="hint mono" style="margin-top:8px;word-break:break-all">${esc(m.slug)}</div><div class="hint">外部 ID：${esc(m.external_id || '—')}</div><div class="row" style="margin-top:14px"><a class="btn btn-sm" href="/mods">返回模组库</a>${ctx.user?.id === m.user_id || isAdmin(ctx) ? `<a class="btn btn-sm" href="/mods/${encodeURIComponent(m.slug)}/edit">编辑模组</a><form action="/api/mods/${m.id}/delete" data-json-form data-confirm="确定删除这个模组？"><button class="btn btn-sm btn-danger" type="submit">删除模组</button></form>` : ''}</div></aside></div>`;
+</div><aside class="sidebox"><div class="muted small">简介</div><p class="muted small" style="margin:8px 0 0">${esc(cut(m.summary || m.body || '暂无项目简介', 220))}</p><div class="muted small" style="margin-top:18px">相关链接</div><div class="hint mono" style="margin-top:8px;word-break:break-all">${esc(m.slug)}</div><div class="hint">外部 ID：${esc(m.external_id || '—')}</div><div class="row" style="margin-top:14px"><a class="btn btn-sm" href="/mods">返回模组库</a>${ctx.user?.id === m.user_id || isAdmin(ctx) ? `<a class="btn btn-sm" href="/mods/${encodeURIComponent(m.slug)}/edit">编辑模组</a><form action="/api/mods/${m.id}/delete" data-json-form data-confirm="确定删除这个模组？"><button class="btn btn-sm btn-danger" type="submit">删除模组</button></form>` : ''}</div>${m.source === 'upload' ? await reportBox(ctx, 'mod', m.id) : ''}</aside></div>`;
   return await page(ctx, { title: m.title, crumb: '模组', activePath: '/mods', body });
 }
 
@@ -376,8 +392,8 @@ export async function externalDetail(ctx) {
   const body = `<div class="split"><div><div class="panel"><div class="row"><div style="width:76px;flex:none"><img class="thumb" style="aspect-ratio:1/1" src="${esc(p.icon || '')}" alt=""></div><div><div class="row">${badge(srcLabel(source), source === 'modrinth' ? 'g' : 'c')}</div><h1 style="margin:8px 0 6px;font-size:22px">${esc(p.title)}</h1><div class="muted small">${esc(cut(p.summary, 200))}</div><div class="tiny muted" style="margin-top:6px">${esc(p.author || '')} · ${fmtNum(p.downloads)} 下载</div></div></div></div>
 <div class="panel" style="margin-top:14px"><h3 style="margin:0 0 12px">项目信息</h3><div class="grid g2"><div><div class="tiny muted">支持的 MC 版本</div><div class="row" style="margin-top:7px">${(p.versions || []).slice(0, 14).map(x => badge(x, 'c')).join('') || badge('见版本列表', 'w')}</div></div><div><div class="tiny muted">加载器 / 核心类型</div><div class="row" style="margin-top:7px">${(p.loaders || []).slice(0, 6).map(x => badge(x, 'b')).join('')}${badge(srcLabel(source), 'b')}</div></div></div></div>
 ${sectionHead('下载 / 版本文件', '按 MC 版本 + 加载器分组，展开查看该组全部版本')}${versionFolds(normalizeFiles(files, source, id))}
-</div><aside class="sidebox"><div class="muted small">简介</div><p class="muted small" style="margin:8px 0 0">${esc(cut(p.summary, 240))}</p><div class="muted small" style="margin-top:18px">相关链接</div><a class="hint mono" style="display:block;margin-top:8px;word-break:break-all" data-no-spa href="${esc(source === 'modrinth' ? `https://modrinth.com/mod/${encodeURIComponent(p.slug || id)}` : `https://www.curseforge.com/minecraft/mc-mods/${encodeURIComponent(p.slug || id)}`)}" target="_blank" rel="noopener">项目地址 ↗</a><div class="muted small" style="margin-top:18px">导入到本站</div><div class="hint">把该项目元数据保存到本站，生成发布页与分类索引，文件仍走原平台直链。</div>
-<form action="/api/external/import" data-json-form style="margin-top:12px"><input type="hidden" name="source" value="${esc(source)}"><input type="hidden" name="id" value="${esc(id)}"><button class="btn btn-primary btn-sm" type="submit">导入为发布页</button></form>
+</div><aside class="sidebox"><div class="muted small">简介</div><p class="muted small" style="margin:8px 0 0">${esc(cut(p.summary, 240))}</p><div class="muted small" style="margin-top:18px">相关链接</div><a class="hint mono" style="display:block;margin-top:8px;word-break:break-all" data-no-spa href="${esc(source === 'modrinth' ? `https://modrinth.com/mod/${encodeURIComponent(p.slug || id)}` : `https://www.curseforge.com/minecraft/mc-mods/${encodeURIComponent(p.slug || id)}`)}" target="_blank" rel="noopener">项目地址 ↗</a>${isOwner(ctx) ? `<div class="muted small" style="margin-top:18px">导入到本站</div><div class="hint">把该项目元数据保存到本站，生成发布页与分类索引，文件仍走原平台直链。</div>
+<form action="/api/external/import" data-json-form style="margin-top:12px"><input type="hidden" name="source" value="${esc(source)}"><input type="hidden" name="id" value="${esc(id)}"><button class="btn btn-primary btn-sm" type="submit">导入为发布页</button></form>` : '<div class="muted small" style="margin-top:18px">仅站长可导入为本站发布页</div>'}
 <a class="btn btn-sm" style="margin-top:10px" href="/mods?source=${esc(source)}">返回列表</a></aside></div>`;
   return await page(ctx, { title: p.title, crumb: '模组', activePath: '/mods', body });
 }
@@ -425,7 +441,7 @@ ${field({ label: '描述', name: 'description' })}
 }
 
 export async function skinsDetail(ctx) {
-  const x = await ctx.database.get('SELECT s.*,u.username,c.name AS cat_name FROM skins s LEFT JOIN users u ON u.id=s.user_id LEFT JOIN categories c ON c.id=s.category_id WHERE s.slug=?', [ctx.params.slug]);
+  const x = await ctx.database.get('SELECT s.*,c.name AS cat_name FROM skins s LEFT JOIN categories c ON c.id=s.category_id WHERE s.slug=?', [ctx.params.slug]);
   if (!x) return await notFound(ctx);
   if (x.status !== 'approved' && !isAdmin(ctx) && ctx.user?.id !== x.user_id) return await notFound(ctx);
   const b = String(ctx.env.BASE_URL || '').replace(/\/$/, '');

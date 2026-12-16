@@ -9,6 +9,11 @@ CREATE TABLE IF NOT EXISTS users (
   status TEXT NOT NULL DEFAULT 'active',
   created_at INTEGER NOT NULL,
   last_login INTEGER NOT NULL,
+  password_hash TEXT,
+  palette TEXT NOT NULL DEFAULT 'ink',
+  active_title TEXT NOT NULL DEFAULT 'member',
+  last_ip TEXT,
+  post_ban_until INTEGER NOT NULL DEFAULT 0,
   UNIQUE(provider, auth_id)
 );
 CREATE TABLE IF NOT EXISTS sessions (
@@ -175,4 +180,63 @@ INSERT OR IGNORE INTO settings(key, value) VALUES
 ('page_size','20'),
 ('featured_mod_ids','[]'),
 ('default_bucket_mod','0'),
-('default_bucket_skin','0');
+('default_bucket_skin','0'),
+('link_whitelist','comm.xfan.ccwu.cc,littleskin.cn,modrinth.com,curseforge.com'),
+('welcome_notices','欢迎加入 xfan mc，发帖、发布模组与皮肤，从这里开始探索。');
+
+CREATE TABLE IF NOT EXISTS email_codes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  email TEXT NOT NULL,
+  code_hash TEXT NOT NULL,
+  purpose TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  sent_at INTEGER NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_email_codes ON email_codes(email, purpose, sent_at);
+
+CREATE TABLE IF NOT EXISTS titles (
+  slug TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  sort INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS user_titles (
+  user_id INTEGER NOT NULL,
+  title_slug TEXT NOT NULL,
+  PRIMARY KEY(user_id, title_slug)
+);
+
+CREATE TABLE IF NOT EXISTS notifications (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  read_at INTEGER,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, read_at);
+
+INSERT OR IGNORE INTO titles(slug, name, sort) VALUES
+('member','普通用户',0), ('explorer','社区探索者',1), ('admin','管理员',2), ('owner','站长',3);
+
+CREATE TABLE IF NOT EXISTS reports (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL,
+  target_id INTEGER NOT NULL,
+  reporter_id INTEGER NOT NULL,
+  target_username TEXT NOT NULL DEFAULT '',
+  target_title TEXT NOT NULL DEFAULT '',
+  reason TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  handler_id INTEGER,
+  handler_name TEXT,
+  action TEXT,
+  action_label TEXT,
+  ban_value INTEGER NOT NULL DEFAULT 0,
+  ban_unit TEXT,
+  result TEXT,
+  created_at INTEGER NOT NULL,
+  handled_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status, created_at);
+CREATE INDEX IF NOT EXISTS idx_reports_reporter ON reports(reporter_id);

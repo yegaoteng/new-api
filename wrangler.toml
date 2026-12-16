@@ -18,6 +18,8 @@ CURSEFORGE_CLASS_ID = "6"
 UPLOAD_MAX_MOD = "268435456"
 UPLOAD_MAX_SKIN = "5242880"
 CACHE_TTL = "600"
+BREVO_SENDER = "sealblue@yenb.cc.cd"
+BREVO_SENDER_NAME = "xfan mc"
 
 [[d1_databases]]
 binding = "DB"

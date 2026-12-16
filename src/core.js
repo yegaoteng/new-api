@@ -1,4 +1,4 @@
-import { db } from './db.js';
+import { createDatabase } from './database.js';
 
 export function esc(v) {
   return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -142,7 +142,7 @@ export function createCtx(req, env, url) {
   const ctx = {
     req, env, url, params: {}, query: url.searchParams,
     frag: req.headers.get('x-prism-frag') === '1' || url.searchParams.get('frag') === '1',
-    headers: new Headers(), cookieJar, database: db(env),
+    headers: new Headers(), cookieJar, database: createDatabase(env),
     user: null, sid: null,
     setCookie(name, value, opts = {}) {
       let s = `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=${opts.sameSite || 'Lax'}; Max-Age=${opts.maxAge ?? 0}`;
