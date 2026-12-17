@@ -114,7 +114,8 @@ export function createDatabase(env) {
     for (const r of rows) {
       const u = map.get(Number(r.user_id));
       if (!u) continue;
-      r.username = u.username; r.avatar = u.avatar; r.active_title = u.active_title;
+      r.username = u.username; r.avatar = u.avatar;
+      r.active_title = u.active_title || (Number(u.id) === 1 || u.role === 'owner' ? 'owner' : u.role === 'admin' ? 'admin' : 'member');
       r.role = u.role; r.uid = Number(u.id);
     }
     return result;

@@ -27,7 +27,8 @@ a{color:inherit;text-decoration:none}a:hover{color:var(--brand2)}img{max-width:1
 .sidebar a.sn .ico{width:20px;height:20px;text-align:center;flex:none;position:relative}.sidebar a.sn .ico:before{content:'';position:absolute;left:7px;top:7px;width:6px;height:6px;border-radius:50%;background:var(--muted);opacity:.6}.sidebar a.sn.on .ico:before{background:var(--brand2);opacity:1}
 .sidebar .drawer-status{font-size:11.5px;color:var(--muted);padding:8px 12px;opacity:0;transition:.18s}
 :root[data-loading=1] .sidebar .drawer-status{opacity:1;color:var(--brand2)}
-.sidebar .foot{margin-top:auto;padding:14px 12px 4px;font-size:11.5px;color:var(--muted);border-top:1px solid var(--line)}
+.sidebar .foot{margin-top:auto;padding:14px 12px 4px;font-size:11.5px;color:var(--muted);border:0;border-top:1px solid var(--line);background:none;width:100%;text-align:left;font-family:inherit;cursor:pointer;transition:color .16s}
+.sidebar .foot:hover,.sidebar .foot:active{color:var(--brand2)}
 .main{position:relative;z-index:1;min-height:100vh;margin-left:0;transition:margin-left .28s cubic-bezier(.22,.8,.3,1);display:flex;flex-direction:column;width:100%;max-width:100%;min-width:0;overflow-x:clip}
 :root[data-drawer=open] .main{margin-left:var(--side);max-width:calc(100% - var(--side))}
 .topbar{position:sticky;top:0;z-index:20;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:11px 22px;backdrop-filter:blur(18px);background:var(--glass);border-bottom:1px solid var(--line);width:100%;max-width:100%;min-width:0}
@@ -154,14 +155,18 @@ input[type=file]::file-selector-button:hover{transform:translateY(-1px);border-c
 @media(max-width:900px){:root[data-drawer=open] .drawer-scrim{opacity:1;pointer-events:auto}:root[data-drawer=open] .main{margin-left:0}.admin{grid-template-columns:1fr}.subnav{position:static;display:flex;overflow:auto;gap:4px}.subnav a{white-space:nowrap}.split{grid-template-columns:1fr}.g4,.g3,.statgrid{grid-template-columns:repeat(2,1fr)}.filters,.modfilters{grid-template-columns:1fr 1fr}.hero h1{font-size:26px}}
 @media(max-width:560px){.g2,.g3,.g4,.statgrid{grid-template-columns:1fr}.filters,.modfilters,.skinfilters{grid-template-columns:1fr 1fr;gap:7px}.view{padding:14px 13px 50px}.hero{padding:20px}.topbar{padding:9px 13px}.topbar .crumb small{display:none}.modrow .mr .chip{display:none}.filterfold{margin-bottom:11px}.filterfold .filters{padding:2px 9px 10px;gap:7px}.filterfold input,.filterfold select{padding:7px 9px;font-size:12.5px}.tabs{gap:5px;margin-bottom:11px}.tabs a{padding:6px 10px;font-size:12.5px}.sortbar{margin-bottom:11px}}
 
-.utitle{display:inline-flex;align-items:center;position:relative;overflow:hidden;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:.4px;background:linear-gradient(100deg,#9aa8c4,#d6def0);-webkit-background-clip:text;background-clip:text;color:transparent;border:1px solid var(--line);filter:drop-shadow(0 0 5px rgba(255,255,255,.08))}
-.utitle:after{content:'';position:absolute;inset:0;background:linear-gradient(100deg,transparent 32%,rgba(255,255,255,.85) 50%,transparent 68%);transform:translateX(-130%);animation:titlesweep 2s ease-in-out infinite;pointer-events:none}
-@keyframes titlesweep{0%,62%{transform:translateX(-130%)}100%{transform:translateX(130%)}}
-.utitle.t-owner{background:linear-gradient(100deg,#8b7cff,#2ad4ee,#b06cff);-webkit-background-clip:text;background-clip:text}
-.utitle.t-admin{background:linear-gradient(100deg,#4d8cff,#ffd66b,#4d8cff);-webkit-background-clip:text;background-clip:text}
-.utitle.t-explorer{background:linear-gradient(100deg,#22d3c5,#8ff5e4,#2ad4ee);-webkit-background-clip:text;background-clip:text}
-.utitle.t-member{background:linear-gradient(100deg,#93a1bb,#d7e0f2);-webkit-background-clip:text;background-clip:text}
-@media(prefers-reduced-motion:reduce){.utitle:after{animation:none}}
+.utitle{--title-ink:#93a1bb;display:inline-flex;align-items:center;gap:5px;position:relative;overflow:hidden;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:.4px;background:linear-gradient(100deg,#9aa8c4,#d6def0);-webkit-background-clip:text;background-clip:text;color:transparent;border:1px solid var(--line);filter:drop-shadow(0 0 5px rgba(255,255,255,.08))}
+.utitle svg{width:12px;height:12px;flex:none;fill:none;stroke:var(--title-ink);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.utitle:after{content:'';position:absolute;inset:0;background:linear-gradient(100deg,transparent 32%,rgba(255,255,255,.85) 50%,transparent 68%);transform:translateX(-130%);animation:titlesweep 2s linear infinite;pointer-events:none}
+@keyframes titlesweep{0%{transform:translateX(-130%)}100%{transform:translateX(130%)}}
+@keyframes ownerEdge{0%{border-color:#8b7cff}33%{border-color:#2ad4ee}66%{border-color:#ff7ab8}100%{border-color:#8b7cff}}
+@keyframes titleflow{0%{background-position:0% 0}100%{background-position:300% 0}}
+.utitle.t-owner{--title-ink:#a99cff;background:linear-gradient(100deg,#8b7cff,#2ad4ee,#b06cff);-webkit-background-clip:text;background-clip:text;animation:ownerEdge 3s linear infinite}
+.utitle.t-admin{--title-ink:#6aa6ff;background:linear-gradient(100deg,#4d8cff,#2ad4ee,#ffd66b,#4d8cff);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;animation:titleflow 3s linear infinite}
+.utitle.t-explorer{--title-ink:#3ddc97;background:linear-gradient(100deg,#22d3c5,#8ff5e4,#3ddc97);-webkit-background-clip:text;background-clip:text}
+.utitle.t-member{--title-ink:#93a1bb;background:linear-gradient(100deg,#93a1bb,#d7e0f2);-webkit-background-clip:text;background-clip:text}
+.utitle.t-member:after{animation:none;display:none}
+@media(prefers-reduced-motion:reduce){.utitle:after,.utitle.t-owner,.utitle.t-admin{animation:none}}
 .palgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:13px;margin-bottom:22px}
 .palcard{display:flex;flex-direction:column;align-items:flex-start;gap:6px;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:14px;color:var(--text);cursor:pointer;transition:.18s}
 .palcard:hover,.palcard.on{border-color:var(--brand);transform:translateY(-2px)}.palcard.on{box-shadow:0 8px 24px var(--brand-soft)}
@@ -172,8 +177,22 @@ input[type=file]::file-selector-button:hover{transform:translateY(-1px);border-c
 .authbox{max-width:520px;margin:20px auto}.authform{margin-top:12px}.authform .field{margin-bottom:12px}
 .authtabs{margin-bottom:0}.authtabs a{flex:1;text-align:center}.authtabs2{gap:8px;flex-wrap:nowrap}
 .mailitem.read{opacity:.66}.mailitem .body p{white-space:normal;overflow:visible}
-.mailicon{position:relative}.mailicon i{display:block;width:16px;height:12px;border:2px solid currentColor;border-radius:3px;position:relative}.mailicon i:before{content:'';position:absolute;left:1px;top:-6px;width:10px;height:10px;border-left:2px solid currentColor;border-top:2px solid currentColor;transform:rotate(45deg)}
+.mailicon{position:relative}.mailicon svg{display:block;width:19px;height:19px}
 .mailicon .dot{position:absolute;right:-3px;top:-3px;width:8px;height:8px;border-radius:50%;background:#fb7185;box-shadow:0 0 8px rgba(251,113,133,.8)}
+.mailwrap{position:relative}
+.mailpop{position:absolute;top:calc(100% + 12px);right:0;width:min(328px,86vw);max-height:min(420px,70vh);overflow:auto;background:var(--surface2);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);backdrop-filter:blur(20px);z-index:60;padding:8px;animation:folddown .24s cubic-bezier(.16,.9,.28,1) both}
+.mailpop[hidden]{display:none}
+.mailpop-h{display:flex;align-items:center;justify-content:space-between;padding:7px 9px 10px;font-size:13px;font-weight:750}
+.mailpop-h span{font-size:11px;font-weight:600;color:var(--muted)}
+.mailpop-item{display:block;width:100%;text-align:left;background:transparent;border:1px solid transparent;border-radius:11px;color:var(--text);font-family:inherit;padding:9px 10px;cursor:pointer;transition:.16s}
+.mailpop-item:hover{background:var(--surface);border-color:var(--line)}
+.mailpop-item.unread{border-left:2px solid var(--brand2)}
+.mailpop-item b{display:block;font-size:13px;font-weight:700}
+.mailpop-item p{margin:3px 0 0;font-size:11.5px;line-height:1.5;color:var(--muted);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.mailpop-item time{display:block;font-size:10.5px;color:var(--muted);margin-top:5px;opacity:.8}
+.mailpop-empty{padding:24px 10px;text-align:center;font-size:12px;color:var(--muted)}
+.mailpop-foot{display:block;width:100%;margin-top:6px;padding:9px;border:1px solid var(--line);border-top:0;border-radius:0 0 11px 11px;background:var(--surface);color:var(--brand2);font-family:inherit;font-size:12px;font-weight:700;cursor:pointer}
+.mailpop-foot:hover{background:var(--surface2)}
 @media(max-width:900px){.palgrid{grid-template-columns:repeat(2,1fr)}}
 
 .repdone{background:rgba(128,136,152,.06);color:var(--muted);border-color:rgba(128,136,152,.16)}
@@ -444,7 +463,33 @@ try{o.v.setSize(w,h);}catch(e){}
 loadSkinLib(0);addEventListener('load',function(){if(skinReady)observeSkins();});
 
 function apiPost(url,data){return fetch(url,{method:'POST',headers:{'content-type':'application/json','x-csrf-token':csrf()},body:JSON.stringify(data||{})}).then(function(x){return x.json();});}
+var mailBtn=d.querySelector('[data-mail-toggle]'),mailPop=d.getElementById('mailpop');
+function ago(t){var s=Math.max(0,Math.floor(Date.now()/1000)-Number(t||0));if(s<60)return s+' 秒前';if(s<3600)return Math.floor(s/60)+' 分钟前';if(s<86400)return Math.floor(s/3600)+' 小时前';if(s<2592000)return Math.floor(s/86400)+' 天前';return Math.floor(s/2592000)+' 个月前';}
+function closeMail(){if(mailPop)mailPop.hidden=true;}
+function renderMail(j){
+var list=d.getElementById('mailpop-list');if(!list)return;
+list.textContent='';
+if(!j.ok||!j.items||!j.items.length){var e=d.createElement('div');e.className='mailpop-empty';e.textContent='暂无邮件';list.appendChild(e);}
+else j.items.forEach(function(n){
+var b=d.createElement('button');b.type='button';b.className='mailpop-item'+(n.read_at?'':' unread');b.setAttribute('data-mail-open','');b.setAttribute('data-id',String(n.id));
+var t=d.createElement('b');t.textContent=n.title||'通知';
+var p=d.createElement('p');p.textContent=String(n.body||'').replace(/\\s+/g,' ').slice(0,80);
+var tm=d.createElement('time');tm.textContent=ago(n.created_at);
+b.appendChild(t);b.appendChild(p);b.appendChild(tm);list.appendChild(b);
+});
+var c=d.querySelector('[data-mail-count]');if(c)c.textContent=j.unread?j.unread+' 条未读':'已读完';
+var dot=mailBtn?mailBtn.querySelector('.dot'):null;
+if(j.unread&&!dot&&mailBtn){var i=d.createElement('i');i.className='dot';mailBtn.appendChild(i);}
+else if(!j.unread&&dot)dot.remove();
+}
+d.addEventListener('click',function(ev){if(mailPop&&!mailPop.hidden&&!ev.target.closest('.mailwrap'))closeMail();});
 d.addEventListener('click',function(ev){
+var mt=ev.target.closest('[data-mail-toggle]');
+if(mt){ev.stopPropagation();if(mailPop){mailPop.hidden=!mailPop.hidden;if(!mailPop.hidden)fetch('/api/notifications').then(function(x){return x.json();}).then(renderMail).catch(function(){});}return;}
+var mo=ev.target.closest('[data-mail-open]');
+if(mo){ev.stopPropagation();var id=Number(mo.getAttribute('data-id')||0);closeMail();apiPost('/api/mail/read',{id:id}).then(function(){nav('/mail');});return;}
+var ma=ev.target.closest('[data-mail-all]');
+if(ma){ev.stopPropagation();closeMail();nav('/mail');return;}
 var pc=ev.target.closest('[data-palette]');
 if(pc){var v=pc.getAttribute('data-palette');r.setAttribute('data-palette',v);localStorage.setItem('prism-palette',v);if(window.prismParticle)prismParticle();
 d.querySelectorAll('.palcard').forEach(function(e){e.classList.toggle('on',e.getAttribute('data-palette')===v);var c=e.querySelector('.chip');if(c)c.remove();if(e.getAttribute('data-palette')===v){var q=d.createElement('span');q.className='chip b';q.textContent='当前';e.appendChild(q);}});
@@ -452,7 +497,7 @@ apiPost('/api/appearance/palette',{palette:v}).then(function(j){if(!j.ok&&j.erro
 var tc=ev.target.closest('[data-title]');
 if(tc){var tv=tc.getAttribute('data-title');apiPost('/api/appearance/title',{title:tv}).then(function(j){if(!j.ok){toast(j.error||'切换失败');return;}
 d.querySelectorAll('.tcard').forEach(function(e){e.classList.toggle('on',e.getAttribute('data-title')===tv);var c=e.querySelector('.chip');if(c)c.remove();if(e.getAttribute('data-title')===tv){var q=d.createElement('span');q.className='chip b';q.textContent='使用中';e.appendChild(q);}});
-d.querySelectorAll('.utitle').forEach(function(e){e.className='utitle t-'+tv;e.textContent=j.name;});toast('头衔已切换');});return;}
+d.querySelectorAll('.utitle').forEach(function(e){e.className='utitle t-'+tv;Array.prototype.slice.call(e.childNodes).forEach(function(n){if(n.nodeType===3)e.removeChild(n);});e.appendChild(d.createTextNode(j.name));});toast('头衔已切换：'+j.name);if(location.pathname==='/appearance')nav('/appearance');});return;}
 var lm=ev.target.closest('[data-login-mode]');
 if(lm){var m=lm.getAttribute('data-login-mode'),f=lm.closest('form');if(!f)return;
 f.querySelectorAll('[data-login-mode]').forEach(function(b){b.classList.toggle('btn-primary',b===lm);b.classList.toggle('on',b===lm);});
@@ -465,13 +510,13 @@ var acc=purpose==='register'?((fo.querySelector('[name=email]')||{}).value||''):
 var st=box.querySelector('[data-code-status]');if(st)st.textContent='正在发送…';
 apiPost('/api/auth/code',{account:acc,purpose:purpose}).then(function(j){if(st)st.textContent=j.ok?'验证码已发送，10 分钟内有效':(j.error==='cooldown'?'请等待 '+j.wait+' 秒后再试':(j.error||'发送失败'));
 if(j.ok){var left=60,iv=setInterval(function(){left--;sc.disabled=left>0;sc.textContent=left>0?left+'s':'重新发送';if(left<=0){clearInterval(iv);if(st)st.textContent='可重新发送验证码';}},1000);sc.disabled=true;sc.textContent='60s';}else sc.disabled=false;}).catch(function(){if(st)st.textContent='发送失败，请稍后重试';});return;}
+var eb=ev.target.closest('[data-egg-btn]');
+if(eb){apiPost('/api/appearance/egg',{}).then(function(j){if(!j.ok){toast(j.error==='login_required'?'请先登录':(j.error||'操作失败'));return;}
+if(j.unlocked){toast('已解锁头衔：'+j.name);if(location.pathname==='/appearance')nav('/appearance');}
+else toast('彩蛋 '+j.count+'/5');}).catch(function(){toast('操作失败');});return;}
 var mr=ev.target.closest('[data-mail-read]');
 if(mr){var id=Number(mr.getAttribute('data-id')||0);apiPost('/api/mail/read',{id:id}).then(function(j){if(j.ok)nav('/mail');});return;}
 });
-var eggN=0,eggT=0;
-d.addEventListener('click',function(ev){var f=ev.target.closest('.foot');if(!f)return;
-var t=Date.now();if(t-eggT>2200)eggN=0;eggT=t;eggN++;
-if(eggN>=5){eggN=0;apiPost('/api/appearance/egg',{}).then(function(j){if(j.ok){toast('已解锁头衔：'+j.name);if(location.pathname==='/appearance')nav('/appearance');}else toast(j.error||'请先登录');});}});
 window.prismNav=nav;
 })();
 `;
@@ -539,7 +584,9 @@ export async function layout(ctx, o = {}) {
     const on = activePath === '/' ? h === '/' : (h !== '/' && activePath.startsWith(h));
     return `<a class="sn ${on ? 'on' : ''}" href="${h}"><span class="ico">${ico}</span>${t}</a>`;
   }).join('');
-  const staffNav = isAdmin(ctx) ? `${isOwner(ctx) ? `<div class="group">管理</div><a class="sn ${activePath.startsWith('/admin') ? 'on' : ''}" href="/admin"><span class="ico"></span>后台</a>` : ''}<a class="sn ${activePath.startsWith('/manage') ? 'on' : ''}" href="/manage"><span class="ico"></span>管理权</a>` : '';
+  const staffNav = isOwner(ctx)
+    ? `<div class="group">管理</div><a class="sn ${activePath.startsWith('/admin') ? 'on' : ''}" href="/admin"><span class="ico"></span>后台</a>`
+    : isAdmin(ctx) ? `<a class="sn ${activePath.startsWith('/manage') ? 'on' : ''}" href="/manage"><span class="ico"></span>管理权</a>` : '';
   const crumb = o.crumb || o.title || s.site_name || '首页';
   const account = user
     ? `<a href="/me" title="个人中心"><span class="avatar" style="width:34px;height:34px;font-size:13px">${user.avatar ? `<img class="avatar" src="${esc(user.avatar)}" width="34" height="34" alt="">` : esc(String(user.username || 'U').slice(0, 1).toUpperCase())}</span></a>`
@@ -547,18 +594,24 @@ export async function layout(ctx, o = {}) {
   const body = o.body || '';
   const pal = user && ['sakura','stone','peach'].includes(user.palette) ? user.palette : '';
   const palAttr = pal ? ` data-palette="${esc(pal)}"` : '';
-  let unread = 0;
-  if (user) { const ur = await ctx.database.get('SELECT COUNT(*) AS n FROM notifications WHERE user_id=? AND read_at IS NULL', [user.id]); unread = Number(ur?.n || 0); }
+  let unread = 0, notes = [];
+  if (user) {
+    const ur = await ctx.database.get('SELECT COUNT(*) AS n FROM notifications WHERE user_id=? AND read_at IS NULL', [user.id]);
+    unread = Number(ur?.n || 0);
+    notes = await ctx.database.all('SELECT id,title,body,read_at,created_at FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 8', [user.id]);
+  }
   let wl = String(s.link_whitelist || '');
   try { wl += ',' + new URL(ctx.env.BASE_URL || 'https://localhost').hostname; } catch {}
-  const mail = `<a class="btn btn-sm btn-ghost mailicon" href="/mail" title="站内邮件"><i></i>${unread ? '<i class="dot"></i>' : ''}</a>`;
+  const mailSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7"/><rect x="2" y="4" width="20" height="16" rx="2"/></svg>`;
+  const mailItems = notes.length ? notes.map(n => `<button class="mailpop-item ${n.read_at ? '' : 'unread'}" type="button" data-mail-open data-id="${n.id}"><b>${esc(n.title)}</b><p>${esc(String(n.body || '').replace(/\s+/g, ' ').slice(0, 80))}</p><time>${timeAgo(n.created_at)}</time></button>`).join('') : `<div class="mailpop-empty">${user ? '暂无邮件' : '登录后查看站内邮件'}</div>`;
+  const mail = `<div class="mailwrap"><button class="btn btn-sm btn-ghost mailicon" type="button" data-mail-toggle title="站内邮件" aria-label="站内邮件">${mailSvg}${unread ? '<i class="dot"></i>' : ''}</button><div class="mailpop" id="mailpop" hidden><div class="mailpop-h">站内邮件<span data-mail-count>${unread ? unread + ' 条未读' : '已读完'}</span></div><div class="mailpop-list" id="mailpop-list">${mailItems}</div>${user ? '<button class="mailpop-foot" type="button" data-mail-all>查看全部邮件</button>' : ''}</div></div>`;
   if (ctx.frag) {
     ctx.headers.set('x-prism-title', encodeURIComponent(crumb));
     return `<div class="view-in">${body}</div>`;
   }
   return `<!doctype html><html lang="zh-CN" data-theme="dark" data-drawer="open"${palAttr} data-whitelist="${esc(wl)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf" content="${csrf}"><link rel="icon" href="${LOGO}"><title>${esc(o.title || s.site_name || 'xfan mc')}</title><style>${CSS}</style><script>${HEAD_INIT}</script></head><body>
 <canvas id="prism-bg"></canvas><div class="drawer-scrim"></div>
-<aside class="sidebar"><a class="logo" href="/"><img class="logoimg" src="${LOGO}" alt=""><span>${esc(s.site_name || 'xfan mc')}</span></a><div class="group">导航</div>${navHtml}${staffNav}<div class="drawer-status">正在切换页面…</div><div class="foot">by xfan</div></aside>
+<aside class="sidebar"><a class="logo" href="/"><img class="logoimg" src="${LOGO}" alt=""><span>${esc(s.site_name || 'xfan mc')}</span></a><div class="group">导航</div>${navHtml}${staffNav}<div class="drawer-status">正在切换页面…</div><button class="foot" type="button" data-egg-btn>by xfan</button></aside>
 <div class="main"><header class="topbar"><div class="lead"><button class="btn btn-sm btn-ghost navicon" data-drawer-toggle title="展开/收起侧栏"><i></i></button></div><div class="crumb">${esc(crumb)}</div><div class="actions">${mail}<button class="btn btn-sm btn-ghost themeicon" data-theme-toggle title="切换亮暗色"><i></i></button>${account}</div></header>
 <div class="view" id="view"><div class="view-in">${body}</div></div></div>
 <div class="loader"><div class="spin"></div></div><div class="toast"></div><script>${JS}</script><script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script><script>${THREE_INIT}</script></body></html>`;

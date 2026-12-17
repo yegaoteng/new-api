@@ -49,6 +49,7 @@ r.get('/d/mod/:fileId', api.downloadMod);
 r.get('/d/cf/:modId/:fileId', api.curseforgeDownload);
 r.get('/d/skin/:id', api.downloadSkin);
 
+r.get('/api/notifications', auth.listNotifications);
 r.get('/api/me', api.apiMe);
 r.get('/api/buckets', api.apiBuckets);
 r.get('/api/mods/search', api.modSearchApi);

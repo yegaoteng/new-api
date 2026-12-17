@@ -204,6 +204,13 @@ function fld(label, name, type, placeholder) {
   return `<div class="field"><label>${esc(label)}</label><input type="${type}" name="${name}" ${name === 'password' || name === 'confirm' || name === 'code' ? '' : 'required'} placeholder="${esc(placeholder)}" autocomplete="${type === 'password' ? 'new-password' : type === 'email' ? 'email' : 'username'}"></div>`;
 }
 
+export async function listNotifications(ctx) {
+  if (!ctx.user) return ctx.json({ ok: false, error: 'login_required' }, 401);
+  const items = await ctx.database.all('SELECT id,title,body,read_at,created_at FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 8', [ctx.user.id]);
+  const r = await ctx.database.get('SELECT COUNT(*) AS n FROM notifications WHERE user_id=? AND read_at IS NULL', [ctx.user.id]);
+  return ctx.json({ ok: true, items, unread: Number(r?.n || 0) });
+}
+
 export async function readMail(ctx) {
   const b = await readBody(ctx);
   const g = await gate(ctx, b);

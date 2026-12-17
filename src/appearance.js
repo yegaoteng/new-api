@@ -1,7 +1,7 @@
 import { readBody, esc, nowSec, timeAgo } from './core.js';
 import { checkPublicCsrf } from './oauth.js';
 import { isOwner } from './oauth.js';
-import { audit } from './db.js';
+import { audit, writeSetting } from './db.js';
 import { layout, badge, empty, sectionHead } from './ui.js';
 
 function page(ctx, o) { return layout(ctx, { ...o, settings: ctx.settings || {} }); }
@@ -20,13 +20,24 @@ export const TITLES = {
   owner: { name: '站长' },
 };
 
+const TITLE_SVG = {
+  member: '<circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6"/>',
+  explorer: '<circle cx="12" cy="12" r="9"/><path d="M15 9l-2 5-4 2 2-5 4-2z"/>',
+  admin: '<path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6l7-3z"/><path d="M9 12l2 2 4-4"/>',
+  owner: '<path d="M3 7l4 4 5-7 5 7 4-4-2 11H5L3 7z"/>',
+};
+
+export function titleIcon(slug) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TITLE_SVG[slug] || TITLE_SVG.member}</svg>`;
+}
+
 export function paletteOf(v) {
   return PALETTES.some(p => p.slug === v) ? v : 'ink';
 }
 
 export function titleOf(row) {
   const t = String(row?.active_title || '');
-  if (TITLES[t]) return t;
+  if (t && TITLES[t]) return t;
   if (Number(row?.id) === 1 || row?.role === 'owner') return 'owner';
   if (row?.role === 'admin') return 'admin';
   return 'member';
@@ -35,7 +46,7 @@ export function titleOf(row) {
 export function titleHtml(row, uid) {
   if (!row) return '';
   const t = titleOf(row);
-  return `<span class="utitle t-${t}" data-uid="${Number(uid ?? row.id ?? 0)}">${esc(TITLES[t].name)}</span>`;
+  return `<span class="utitle t-${t}" data-uid="${Number(uid ?? row.id ?? 0)}">${titleIcon(t)}${esc(TITLES[t].name)}</span>`;
 }
 
 export async function unlockedTitles(ctx, uid, role, isFirst = false) {
@@ -53,7 +64,7 @@ export async function appearancePage(ctx) {
   const cur = paletteOf(u.palette);
   const titles = await unlockedTitles(ctx, u.id, u.role, Number(u.id) === 1);
   const active = titleOf(u);
-  const cards = PALETTES.map(p => `<button class="palcard ${p.slug === cur ? 'on' : ''}" type="button" data-palette="${p.slug}"><span class="palsw" style="background:${p.sw}"></span><b>${esc(p.name)}</b><span class="tiny muted">${esc(p.desc)}</span>${p.slug === cur ? '<span class="chip b">当前</span>' : ''}</button>`).join('');
+  const cards = PALETTES.map(p => `<button class="palcard ${p.slug === cur ? 'on' : ''}" type="button" data-palette="${p.slug}"><span class="palsw" style="background:${p.sw}"></span><b>${esc(p.name)}</b>${p.slug === cur ? '<span class="chip b">当前</span>' : ''}</button>`).join('');
   const tlist = titles.map(t => `<button class="tcard ${t.slug === active ? 'on' : ''}" type="button" data-title="${t.slug}">${titleHtml({ active_title: t.slug }, u.id)}${t.slug === active ? '<span class="chip b">使用中</span>' : ''}</button>`).join('');
   const body = `<h1 style="margin-top:0">个性化</h1><p class="muted small">主题会应用到整个站点的背景光晕、粒子、按钮与强调色；头衔会显示在帖子、模组发布页与个人资料中。</p>
 ${sectionHead('主题', '默认当前主题为墨蓝，切换后立即生效')}<div class="palgrid">${cards}</div>
@@ -84,6 +95,7 @@ export async function setTitle(ctx) {
   const list = await unlockedTitles(ctx, ctx.user.id, ctx.user.role, Number(ctx.user.id) === 1);
   if (!list.some(t => t.slug === v)) return ctx.json({ ok: false, error: 'title_locked' }, 403);
   await ctx.database.run('UPDATE users SET active_title=? WHERE id=?', [v, ctx.user.id]);
+  ctx.user.active_title = v;
   await audit(ctx, 'title:switch', v);
   return ctx.json({ ok: true, title: v, name: TITLES[v].name });
 }
@@ -92,9 +104,21 @@ export async function unlockEgg(ctx) {
   const b = await readBody(ctx);
   const g = await gate(ctx, b);
   if (g) return g;
+  const key = `egg_clicks_${ctx.user.id}`;
+  const row = await ctx.database.get('SELECT value FROM settings WHERE key=?', [key]);
+  let arr = [];
+  try { arr = JSON.parse(row?.value || '[]'); } catch { arr = []; }
+  if (!Array.isArray(arr)) arr = [];
+  const t = nowSec();
+  arr = arr.map(Number).filter(x => Number.isFinite(x) && t - x <= 8).concat(t).slice(-5);
+  if (arr.length < 5) {
+    await writeSetting(ctx, key, JSON.stringify(arr));
+    return ctx.json({ ok: true, unlocked: false, count: arr.length });
+  }
+  await ctx.database.run('DELETE FROM settings WHERE key=?', [key]);
   await ctx.database.run('INSERT OR IGNORE INTO user_titles(user_id,title_slug) VALUES(?,?)', [ctx.user.id, 'explorer']);
   await audit(ctx, 'title:egg', 'explorer');
-  return ctx.json({ ok: true, title: 'explorer', name: TITLES.explorer.name });
+  return ctx.json({ ok: true, unlocked: true, title: 'explorer', name: TITLES.explorer.name });
 }
 
 function whitelist(ctx) {

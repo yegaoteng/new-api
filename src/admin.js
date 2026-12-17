@@ -72,7 +72,10 @@ async function users(ctx, csrf) {
   const items = rows.map(x => {
     const owner = x.id === 1;
     const on = own.get(x.id) || new Set();
-    const checks = allTitles.map(t => `<label class="dlcheck" style="margin-right:10px"><input type="checkbox" name="t_${esc(t.slug)}" ${on.has(t.slug) ? 'checked' : ''}>${esc(t.name)}</label>`).join('');
+    const checks = allTitles.map(t => {
+      const fixed = owner && ['owner', 'admin'].includes(t.slug);
+      return `<label class="dlcheck" style="margin-right:10px"><input type="checkbox" name="t_${esc(t.slug)}" ${fixed || on.has(t.slug) ? 'checked' : ''} ${fixed ? 'disabled' : ''}>${esc(t.name)}</label>`;
+    }).join('');
     const info = `<div class="grid g2" style="gap:8px;margin-bottom:12px">
 <div><div class="tiny muted">用户名</div><div>${esc(x.username)}</div></div>
 <div><div class="tiny muted">邮箱</div><div>${esc(x.email || '—')}</div></div>
@@ -81,12 +84,13 @@ async function users(ctx, csrf) {
 <div><div class="tiny muted">当前头衔</div><div>${esc(x.active_title || 'member')}</div></div>
 <div><div class="tiny muted">最近登录</div><div>${timeAgo(x.last_login)}</div></div></div>`;
     const push = `<div class="muted small" style="margin:10px 0 6px">推送站内邮件</div>${form(csrf, 'notify-push', 'users', `<input type="hidden" name="id" value="${x.id}"><input name="title" value="站点通知" style="width:110px;padding:6px 9px;font-size:12.5px"><input name="body" placeholder="通知内容" style="min-width:170px;padding:6px 9px;font-size:12.5px">`, '推送')}`;
-    const ops = owner ? `<span class="tiny muted">唯一站长，不可修改</span>${push}` :
+    const titleForm = `<div class="muted small" style="margin-bottom:6px">头衔权限</div>${form(csrf, 'user-titles', 'users', `<input type="hidden" name="id" value="${x.id}"><div class="row" style="gap:4px">${checks}</div>`, '保存头衔')}`;
+    const ops = owner ? `<span class="tiny muted">唯一站长，不可修改</span>${titleForm}${push}` :
       `<div class="row" style="margin-bottom:10px">${form(csrf, 'user-role', 'users', `<input type="hidden" name="id" value="${x.id}">${sel('role', ROLE, x.role)}`, '改角色')}${form(csrf, 'user-status', 'users', `<input type="hidden" name="id" value="${x.id}">${sel('status', STATUS, x.status)}`, '状态')}</div>
-<div class="muted small" style="margin-bottom:6px">头衔权限</div>${form(csrf, 'user-titles', 'users', `<input type="hidden" name="id" value="${x.id}"><div class="row" style="gap:4px">${checks}</div>`, '保存头衔')}${push}`;
+${titleForm}${push}`;
     return `<details class="fold userfold"><summary><span class="chip ${owner ? 'c' : ''}">#${x.id}</span><b>${esc(x.username)}</b><span class="tiny muted">${esc(x.email || '')}</span><span class="tiny muted" style="margin-left:auto">${timeAgo(x.last_login)}</span></summary><div class="foldbody">${info}${ops}</div></details>`;
   }).join('');
-  return `<h1 style="margin-top:0">用户管理</h1><p class="muted small">点击用户展开详细信息、IP、角色与头衔权限；站长固定为 ID 1，唯一且不可更改。</p>
+  return `<h1 style="margin-top:0">用户管理</h1><p class="muted small">点击用户展开详细信息、IP、角色与头衔权限；站长固定为 ID 1，唯一且不可更改。站长的彩蛋头衔可在此取消勾选。</p>
 <div class="panel" style="margin-bottom:16px">${sectionHead('一键推送', '向全部用户推送站内邮件')}${form(csrf, 'notify-all', 'users', `<input name="title" value="站点通知" style="width:140px;padding:6px 9px;font-size:12.5px"><input name="body" placeholder="通知内容" style="min-width:220px;padding:6px 9px;font-size:12.5px">`, '全部推送')}</div>
 ${items || empty('暂无用户')}`;
 }
@@ -254,9 +258,9 @@ export async function adminAction(ctx) {
       return ctx.redirect('/admin/users?msg=' + encodeURIComponent(`已推送 ${rows.length} 位用户`));
     }
     case 'user-titles': {
-      if (id === 1) break;
       const list = await ctx.database.all('SELECT slug FROM titles');
       for (const t of list) {
+        if (id === 1 && ['owner', 'admin'].includes(t.slug)) continue;
         if (String(b[`t_${t.slug}`] || '') === 'on') await ctx.database.run('INSERT OR IGNORE INTO user_titles(user_id,title_slug) VALUES(?,?)', [id, t.slug]);
         else await ctx.database.run('DELETE FROM user_titles WHERE user_id=? AND title_slug=?', [id, t.slug]);
       }
