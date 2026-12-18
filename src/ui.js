@@ -384,11 +384,14 @@ if(btn){btn.disabled=true;btn.innerHTML='<i class="btnspin"></i>';}
 var o={};new FormData(form).forEach(function(v,k){o[k]=v;});
 var done=function(){if(btn){btn.disabled=false;btn.innerHTML=old;}};
 fetch(form.action,{method:'POST',headers:{'content-type':'application/json','x-csrf-token':csrf()},body:JSON.stringify(o)})
-.then(function(x){return x.json();}).then(function(j){
+.then(function(x){if(x.redirected&&String(x.url||'').indexOf('/login')>=0){toast('会话已过期，请重新登录');setTimeout(function(){location.href='/login?next='+encodeURIComponent(location.pathname);},900);done();return null;}
+return x.text().then(function(t){try{return JSON.parse(t);}catch(e){return {ok:false,error:x.status===401?'会话已过期，请重新登录':(x.status>=500?'服务器繁忙，请稍后重试':'请求未完成，请重试')};}});})
+.then(function(j){
+if(!j){return;}
 if(!j.ok){toast(j.error||'提交失败');done();return;}
 if(form.hasAttribute('data-json-stay')){done();return;}
 nav(j.url||'/me');
-}).catch(function(e){toast(e.message);done();});
+}).catch(function(e){toast('网络异常，请重试');done();});
 });
 var SKIN_CDNS=[
 '/assets/skinview3d.js',
@@ -490,7 +493,7 @@ try{o.v.setSize(w,h);}catch(e){}
 });
 loadSkinLib(0);addEventListener('load',function(){if(skinReady)observeSkins();});
 
-function apiPost(url,data){return fetch(url,{method:'POST',headers:{'content-type':'application/json','x-csrf-token':csrf()},body:JSON.stringify(data||{})}).then(function(x){return x.json();});}
+function apiPost(url,data){return fetch(url,{method:'POST',headers:{'content-type':'application/json','x-csrf-token':csrf()},body:JSON.stringify(data||{})}).then(function(x){return x.text().then(function(t){try{return JSON.parse(t);}catch(e){return {ok:false};}});});}
 var mailBtn=d.querySelector('[data-mail-toggle]'),mailPop=d.getElementById('mailpop');
 function ago(t){var s=Math.max(0,Math.floor(Date.now()/1000)-Number(t||0));if(s<60)return s+' 秒前';if(s<3600)return Math.floor(s/60)+' 分钟前';if(s<86400)return Math.floor(s/3600)+' 小时前';if(s<2592000)return Math.floor(s/86400)+' 天前';return Math.floor(s/2592000)+' 个月前';}
 function closeMail(){if(mailPop)mailPop.hidden=true;}

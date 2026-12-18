@@ -178,3 +178,11 @@ Auth Login 与 LittleSkin 都是标准 OAuth2 授权码模式：`/auth/login/:pr
 - 举报理由 chip 增加圆形勾选标志与 `aria-pressed`；所有 `data-json-form` 提交时按钮内显示 CSS 转圈（`.btnspin`）并禁用，成功/失败后恢复，不再依赖背景粒子表示请求中。
 - 站内邮件气泡手机端改为全宽底部浮层（`bottom:24px`，左右 12px，最大 64vh）并带渐显，避免被顶栏/地址栏裁切。
 - 皮肤 3D：静态兜底由带场景的 `/avatar?3d` 换成纯角色 `/preview` 渲染图；`/tex/ls` 增加 `textures` 回退并校验 PNG 头；挂载失败自动重试一次并显示可点重试，canvas 成功后隐藏静态图。
+
+## 修复 `Unexpected token '<', "<!doctype"`
+
+后台举报处置点击后弹出该 JSON 解析异常，根因是 `requireAdmin` 在会话过期/未登录时返回 302 跳登录页，`fetch` 跟随重定向拿到完整 HTML，`res.json()` 抛错后把异常原文弹成 toast。
+
+- `index.js` 新增 `apiNormalize`：所有 `/api/*` 响应统一保证是 JSON，重定向到 `/login` 转 `{ok:false,error:'login_required'}` 401，其它非 JSON 转 `forbidden` 403，未匹配路由转 `not_found` 404。
+- 前端 `data-json-form` 与 `apiPost` 改为 `text()` + `try JSON.parse` 安全解析，按状态码给出「会话已过期，请重新登录 / 服务器繁忙 / 请求未完成」等可读提示，不再把原始异常糊给用户；检测到重定向到登录页时提示后自动跳转。
+- 避开模板字符串吞掉 `\/` 导致内联脚本整段失效的问题（改用 `indexOf('/login')`）。

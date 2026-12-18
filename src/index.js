@@ -106,7 +106,10 @@ export default {
       ctx.database.configure(await ctx.database.controlMode());
       ctx.settings = await siteSettings(ctx);
       let res = await r.handle(ctx);
-      if (res === null) res = await pages.notFound(ctx);
+      if (res === null) res = ctx.url.pathname.startsWith('/api/')
+        ? ctx.json({ ok: false, error: 'not_found' }, 404)
+        : await pages.notFound(ctx);
+      if (ctx.url.pathname.startsWith('/api/')) res = apiNormalize(ctx, res);
       if (typeof res === 'string') res = ctx.html(res, ctx.status || 200);
       return finalize(res, ctx);
     } catch (e) {
@@ -115,3 +118,12 @@ export default {
     }
   },
 };
+
+function apiNormalize(ctx, res) {
+  if (typeof res === 'string') return ctx.json({ ok: false, error: 'forbidden' }, 403);
+  const loc = res?.headers?.get?.('location') || '';
+  if (loc.includes('/login')) return ctx.json({ ok: false, error: 'login_required' }, 401);
+  const ct = res?.headers?.get?.('content-type') || '';
+  if (!ct.includes('json')) return ctx.json({ ok: false, error: 'forbidden' }, 403);
+  return res;
+}
