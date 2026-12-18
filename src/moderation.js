@@ -150,7 +150,7 @@ function reportCard(x, csrf, selfHandler) {
     const extra = a === 'delete_ban'
       ? `<input type="number" name="value" value="1" min="1" max="9999" style="width:64px;padding:5px 7px"><select name="unit" style="width:auto;padding:5px 7px">${opts}</select>`
       : '';
-    return `<form action="/api/reports/${x.id}/handle" data-json-form class="row" style="gap:6px"><input type="hidden" name="_csrf" value="${esc(csrf)}">${extra}<button class="btn btn-sm ${a === 'reject' ? '' : 'btn-danger'}" type="submit" ${a === 'reject' ? '' : 'data-confirm="确定处理该举报？"'}>${l}</button></form>`;
+    return `<form action="/api/reports/${x.id}/handle" data-json-form class="row" style="gap:6px"><input type="hidden" name="_csrf" value="${esc(csrf)}"><input type="hidden" name="action" value="${a}"><input type="hidden" name="id" value="${x.id}">${extra}<button class="btn btn-sm ${a === 'reject' ? '' : 'btn-danger'}" type="submit" ${a === 'reject' ? '' : 'data-confirm="确定处理该举报？"'}>${l}</button></form>`;
   }).join('');
   return `<details class="fold repcard" open><summary><span class="chip w">待处理</span><b class="rtitle">#${x.id}</b>${reason}<span class="tiny muted" style="margin-left:auto">${timeAgo(x.created_at)}</span></summary><div class="foldbody">${meta}<div class="row" style="flex-wrap:wrap;gap:8px;margin-top:12px">${forms}</div></div></details>`;
 }

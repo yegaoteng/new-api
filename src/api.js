@@ -346,12 +346,20 @@ export async function textureProxy(ctx) {
     const url = x.direct_url || await bucketUrl(ctx, x.bucket_id, 'skin', x.object_key) || littleskinUrl(ctx.env, 'raw', x.external_hash || x.id);
     if (!url) return ctx.text('404', 404);
     res = await fetch(url, { headers: { 'user-agent': 'PrismMC/1.0' } }).catch(() => null);
+  } else if (kind === 'preview') {
+    const b = ctx.env.LITTLESKIN_API_BASE || 'https://littleskin.cn';
+    res = await fetch(`${b}/preview/${encodeURIComponent(ref)}.png`, { headers: { 'user-agent': 'PrismMC/1.0' } }).catch(() => null);
+    if (!res?.ok) res = await littleskinTexture(ctx.env, 'raw', ref);
   } else {
+    const png = r => r?.ok && /image\/(png|jpeg|webp)/i.test(r.headers.get('content-type') || '');
     res = await littleskinTexture(ctx.env, 'raw', ref);
-    if (!res?.ok) res = await littleskinTexture(ctx.env, 'skin', ref);
+    if (!png(res)) res = await fetch(`${(ctx.env.LITTLESKIN_API_BASE || 'https://littleskin.cn')}/textures/${encodeURIComponent(ref)}`, { headers: { 'user-agent': 'PrismMC/1.0' } }).catch(() => null);
+    if (!png(res)) res = await littleskinTexture(ctx.env, 'skin', ref);
+    if (!png(res)) res = await fetch(`${(ctx.env.LITTLESKIN_API_BASE || 'https://littleskin.cn')}/preview/${encodeURIComponent(ref)}.png`, { headers: { 'user-agent': 'PrismMC/1.0' } }).catch(() => null);
   }
   if (!res?.ok) return ctx.text('404', 404);
   const buf = await res.arrayBuffer();
+  if (buf.byteLength < 8 || new Uint8Array(buf, 0, 4).join(',') !== '137,80,78,71') return ctx.text('404', 404);
   const out = new Response(buf, { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=3600', 'access-control-allow-origin': '*' } });
   return out;
 }

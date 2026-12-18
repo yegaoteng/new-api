@@ -54,7 +54,7 @@ function avatarHtml(p, size = 26) {
 async function reportBox(ctx, kind, targetId) {
   if (!ctx.user) return '';
   const reasons = ['侮辱他人', '侵权', '垃圾广告', '恶意引战', '色情低俗', '诈骗或虚假信息', '其他'];
-  const chips = reasons.map((r, i) => `<button class="btn btn-sm rreasonchip ${i === 0 ? 'on' : ''}" type="button" data-report-reason="${esc(r)}">${esc(r)}</button>`).join('');
+  const chips = reasons.map((r, i) => `<button class="btn btn-sm rreasonchip ${i === 0 ? 'on' : ''}" type="button" data-report-reason="${esc(r)}" aria-pressed="${i === 0}"><i class="rcheck"></i>${esc(r)}</button>`).join('');
   return `<details class="fold reportfold"><summary>举报</summary><div class="foldbody"><form action="/api/reports" data-json-form data-json-stay>
 <input type="hidden" name="_csrf" value="${esc(await csrfToken(ctx))}"><input type="hidden" name="kind" value="${kind}"><input type="hidden" name="target_id" value="${Number(targetId)}">
 <input type="hidden" name="reason" value="${esc(reasons[0])}">
@@ -85,7 +85,7 @@ function skinSources(x, env) {
 function skinStill(x, env) {
   if (x.local) return x.direct_url || `/tex/local/${x.id}`;
   const t = x.tid || x.name;
-  return `/tex/avatar/${encodeURIComponent(t)}`;
+  return `/tex/preview/${encodeURIComponent(t)}`;
 }
 
 function skinCard(x, env) {
@@ -378,7 +378,7 @@ function versionFolds(files) {
   const envs = [...new Set(files.map(f => f.env))].filter(Boolean);
   const envLabel = { both: '客户端+服务端', client: '仅客户端', server: '仅服务端' };
   const sel = (k, label, list, labels) => `<select data-dl-${k}><option value="">${label}</option>${list.map(v => `<option value="${esc(v)}">${esc(labels?.[v] || v)}</option>`).join('')}</select>`;
-  const envPick = `<input type="hidden" data-dl-env value=""><div class="row dlenv" style="gap:5px;flex-wrap:wrap"><button class="btn btn-sm" type="button" data-dl-side="client">客户端</button><button class="btn btn-sm" type="button" data-dl-side="server">服务器</button></div>`;
+  const envPick = `<select data-dl-env><option value="">客户端/服务端</option><option value="client">客户端</option><option value="server">服务器</option></select>`;
   return `<div class="dlarea"><div class="dltools"><label class="dlcheck"><input type="checkbox" data-dl-official> 仅展示 MC 正式版</label><div class="dlselects">${sel('version', '全部版本', vers)}${sel('loader', '全部加载器', lds)}${envPick}</div></div><div class="vfoldlist">${arr.map((g, i) => `<details class="fold vfold" ${i === 0 ? 'open' : ''}>
 <summary><span class="vfmc">${esc(g.mc)}</span><span class="vfloader">${badge(g.ld, 'b')}</span><span class="tiny muted">${g.files.length} 个文件</span><span class="tiny muted">${g.files[0].ts ? timeAgo(Math.floor(g.files[0].ts / 1000)) : ''}</span></summary>
 <div class="foldbody"><div class="list">${g.files.map(f => `<div class="item vfile" data-ver="${esc(f.ver)}" data-loader="${esc(f.loaders.join(' '))}" data-env="${esc(f.env)}"><div class="body"><h3 class="vname">${verHtml(`[${g.mc}] ${f.label}${f.file ? ` · ${f.file}` : ''}`)}</h3><p>${fmtNum(f.downloads)} 下载 · ${f.ts ? timeAgo(Math.floor(f.ts / 1000)) : '—'} · ${f.stable} · ${fmtSize(f.size)}</p></div><div class="vfileacts">${f.direct ? `<button class="btn btn-sm" data-copy="${esc(f.direct)}">直链</button>` : ''}${f.url ? `<a class="btn btn-sm btn-primary" data-no-spa download href="${esc(f.url)}"${/^https?:/.test(f.url) ? ' target="_blank" rel="noopener"' : ''}>下载</a>` : badge('无直链', 'w')}</div></div>`).join('')}</div></div>
@@ -484,7 +484,7 @@ export async function littleSkinDetail(ctx) {
   const dl = littleskinUrl(ctx.env, 'raw', name);
   const direct = littleskinUrl(ctx.env, 'raw', name);
   const label = isTid ? `推荐皮肤 #${name}` : name;
-  const body = `<div class="split"><div><div class="panel"><div class="grid g2" style="align-items:center"><div class="skin3d skin3dlg" data-srcs="${esc(JSON.stringify(srcs))}" ><img class="skin3dimg" src="/tex/avatar/${encodeURIComponent(name)}" alt="3D 预览"><span class="skin3dbadge">3D</span></div><div><div class="row">${badge('LittleSkin', 'c')}${badge('实时拉取', 'g')}${isTid ? badge('推荐', 'b') : ''}</div><h1 style="margin:14px 0 6px;font-size:22px">${esc(label)}</h1><div class="row" style="margin-top:14px"><a class="btn btn-primary" data-no-spa download href="${esc(dl)}" target="_blank" rel="noopener">下载 PNG</a><button class="btn" data-copy="${esc(direct)}">复制直链</button></div></div></div></div>
+  const body = `<div class="split"><div><div class="panel"><div class="grid g2" style="align-items:center"><div class="skin3d skin3dlg" data-srcs="${esc(JSON.stringify(srcs))}" ><img class="skin3dimg" src="/tex/preview/${encodeURIComponent(name)}" alt="3D 预览"><span class="skin3dbadge">3D</span></div><div><div class="row">${badge('LittleSkin', 'c')}${badge('实时拉取', 'g')}${isTid ? badge('推荐', 'b') : ''}</div><h1 style="margin:14px 0 6px;font-size:22px">${esc(label)}</h1><div class="row" style="margin-top:14px"><a class="btn btn-primary" data-no-spa download href="${esc(dl)}" target="_blank" rel="noopener">下载 PNG</a><button class="btn" data-copy="${esc(direct)}">复制直链</button></div></div></div></div>
 ${sectionHead('API 地址')}<div class="list"><div class="item"><div class="body"><h3 class="mono small">${esc(`${b}/skin/${encodeURIComponent(name)}.png`)}</h3><p>可直接用于启动器、皮肤 Mod 或插件</p></div><button class="btn btn-sm" data-copy="${esc(`${b}/skin/${encodeURIComponent(name)}.png`)}">复制</button></div></div></div>
 <aside class="sidebox"><div class="muted small">数据源</div><a class="btn btn-sm" style="margin-top:14px" href="/skins">返回皮肤库</a></aside></div>`;
   return await page(ctx, { title: label, crumb: '皮肤', activePath: '/skins', body });
