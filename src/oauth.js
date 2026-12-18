@@ -126,16 +126,27 @@ export function requireAdmin(ctx) {
 }
 
 export async function csrfToken(ctx) {
+  return await hmacHex(secret(ctx), `csrf:u:${ctx.user?.id || 0}`);
+}
+
+export async function legacyCsrf(ctx) {
   return await hmacHex(secret(ctx), `csrf:${ctx.sid || 'anon'}:${ctx.user?.id || 0}`);
+}
+
+async function csrfOk(ctx, token) {
+  const t = String(token || '');
+  if (!t) return false;
+  if (await constantTimeEqual(t, await csrfToken(ctx))) return true;
+  return await constantTimeEqual(t, await legacyCsrf(ctx));
 }
 
 export async function checkCsrf(ctx, token) {
   if (!ctx.user) return false;
-  return constantTimeEqual(String(token || ''), await csrfToken(ctx));
+  return await csrfOk(ctx, token);
 }
 
 export async function checkPublicCsrf(ctx, token) {
-  return constantTimeEqual(String(token || ''), await csrfToken(ctx));
+  return await csrfOk(ctx, token);
 }
 
 function safeNext(v) {

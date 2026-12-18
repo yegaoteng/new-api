@@ -109,12 +109,12 @@ export default {
       if (res === null) res = ctx.url.pathname.startsWith('/api/')
         ? ctx.json({ ok: false, error: 'not_found' }, 404)
         : await pages.notFound(ctx);
-      if (ctx.url.pathname.startsWith('/api/')) res = apiNormalize(ctx, res);
+      if (apiScope(ctx)) res = apiNormalize(ctx, res);
       if (typeof res === 'string') res = ctx.html(res, ctx.status || 200);
       return finalize(res, ctx);
     } catch (e) {
       console.error('[prism]', ctx.req.method, ctx.url.pathname, e?.stack || e);
-      if (ctx.url.pathname.startsWith('/api/')) {
+      if (apiScope(ctx)) {
         return finalize(ctx.json({ ok: false, error: 'server_error', detail: String(e?.message || e).slice(0, 200) }, 500), ctx);
       }
       const page = await pages.errorPage(ctx, e).catch(() => '<!doctype html><title>出错</title>');
@@ -143,4 +143,8 @@ function apiNormalize(ctx, res) {
   const ct = res.headers.get('content-type') || '';
   if (!ct.includes('json')) return ctx.json({ ok: false, error: 'forbidden' }, 403);
   return res;
+}
+
+function apiScope(ctx) {
+  return ctx.url.pathname.startsWith('/api/') || ctx.req.headers.get('x-prism-api') === '1' || (ctx.req.headers.get('accept') || '').includes('application/json');
 }

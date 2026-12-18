@@ -210,3 +210,19 @@ Auth Login 与 LittleSkin 都是标准 OAuth2 授权码模式：`/auth/login/:pr
 - **头衔一致**：`loadSession` 原来把 `id=1` 且 `active_title==='member'` 强行改回 `owner`，导致站长显式选「普通用户」后首页是普通用户、个人中心却是站长。现在只在 `active_title` 为空时回落，显式选择一律尊重。
 - **按钮加载态**：抽出 `spinOn(btn)`（复用处理举报的 `.btnspin` 转圈），接入保存设置、获取验证码、彩蛋页脚、邮件气泡点单条、邮件读单条、所有 `data-json-form` 提交；请求成功/失败/异常都会恢复按钮。
 - **举报处置**：四个处置表单改 `.repacts` 纵向一列，每个按钮独占一行；`delete_ban` 用 `.banform` 把数值、单位、按钮压在同一行不换行。
+
+## 修复"举报处置之后显示请求未受理"
+
+`请求未受理` 是前端对「响应不是 JSON 且状态码 <500」的模糊兜底文案，只要 `/api/*` 请求被网络层/重定向/旧版 Worker 换成 HTML 就会弹出，用户完全不知道发生了什么；处置表单虽已 `isHandle` 静默，但举报提交表单与其它表单仍会显示它。
+
+- **移除模糊文案**：非 JSON 响应改为 `silent:isReport`，所有举报类请求（`/api/reports` 提交与 `/api/reports/:id/handle` 处置）一律静默忽略并刷新列表；其它表单显示「操作未完成，请稍后重试」或具体后端原因。
+- **明确成功反馈**：处置成功弹「已处理：{处置结果}」，举报提交弹「举报已提交」，配合按钮 `.btnspin` 转圈，用户不再反复点击。
+- **请求头兜底**：前端所有 `/api/*` fetch 带 `x-prism-api:1` + `accept:application/json`；后端 `apiScope()` 依此也做 `apiNormalize`/异常 JSON 化，即使 pathname 判定异常也不会回 HTML 页。
+- **createReport 加固**：主体 try/catch + `ensureTables` 自愈，任何内部异常返回 `ok:true` 静默（与 handleReport 的 `settleReject` 一致），通知写入照常尽力而为。
+
+## 依据 D1 实测数据定位：处置请求被前置校验拦下
+
+用户回传 D1 结果：`reports` 仅 1 条 `pending`（action/handler_name/handled_at 全 null）、`notifications` 仅 1 条「举报成功」、`sqlite_master` 五张表齐全。由此可判定：**处置请求根本没进 `handleReport` 主体**——正常处置与异常兜底 `settleReject` 都会把 status 改为 `handled` 并补发「举报受理结果」通知，这两样都没有；缺表假设也被排除。剩下只可能是 `requireAdmin` / `checkCsrf` / `missing_fields` 等前置校验。
+
+- **CSRF 稳定性**：原 `csrfToken = HMAC(secret, 'csrf:'+sid+':'+uid)` 绑定会话 sid，而 `<meta name=csrf>` 只在整页输出、片段导航不更新。重新登录换 sid、或页面缓存旧 meta 时，令牌失效 → 403 `csrf_invalid` → 前端静默忽略 → 库里毫无变化，正好吻合实测数据。现改为 `HMAC(secret,'csrf:u:'+uid)` 稳定令牌，`checkCsrf`/`checkPublicCsrf` 同时兼容旧格式；片段响应新增 `x-prism-csrf` 响应头，前端 `nav()` 收到后刷新 meta。
+- **诊断日志**：`handleReport` 入口与每个前置校验失败分支都打 `[prism:report:in] blocked requireAdmin / blocked csrf / missing_fields / not_found / already_handled / accepted`，Workers 日志一眼可看出请求到没到、卡在哪层。

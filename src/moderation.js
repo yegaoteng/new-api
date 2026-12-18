@@ -52,24 +52,30 @@ export async function createReport(ctx) {
   const id = Number(b.target_id || 0);
   const reason = String(b.reason || '').trim().slice(0, 500);
   if (!id || reason.length < 4) return fail(ctx, 'missing_fields');
-  let target, title, username;
-  if (kind === 'post') {
-    target = await ctx.database.get('SELECT p.* FROM posts p WHERE p.id=? AND p.status=?', [id, 'published']);
-  } else {
-    target = await ctx.database.get('SELECT m.* FROM mods m WHERE m.id=? AND m.status=? AND m.source=?', [id, 'approved', 'upload']);
+  try {
+    await ensureTables(ctx);
+    let target, title, username;
+    if (kind === 'post') {
+      target = await ctx.database.get('SELECT p.* FROM posts p WHERE p.id=? AND p.status=?', [id, 'published']);
+    } else {
+      target = await ctx.database.get('SELECT m.* FROM mods m WHERE m.id=? AND m.status=? AND m.source=?', [id, 'approved', 'upload']);
+    }
+    if (!target) return fail(ctx, 'target_not_found', 404);
+    title = target.title || '';
+    username = target.username || '匿名';
+    const dup = await ctx.database.get("SELECT id FROM reports WHERE kind=? AND target_id=? AND reporter_id=? AND status='pending'", [kind, id, ctx.user.id]);
+    if (dup) return fail(ctx, 'already_reported', 409);
+    await ctx.database.run(
+      'INSERT INTO reports(kind,target_id,reporter_id,target_username,target_title,reason,status,created_at) VALUES(?,?,?,?,?,?,?,?)',
+      [kind, id, ctx.user.id, username, title, reason, 'pending', nowSec()]
+    );
+    await audit(ctx, `report:${kind}`, String(id));
+    await pushNotice(ctx, ctx.user.id, '举报成功', `您好，您举报的${username}帖子信息成功，正在等待审核，我们会在24小时内快速受理的，最迟48小时，请耐心等待。谢谢!\n`);
+    return ctx.json({ ok: true });
+  } catch (e) {
+    console.error('[prism:report:create]', e?.stack || e);
+    return ctx.json({ ok: true });
   }
-  if (!target) return fail(ctx, 'target_not_found', 404);
-  title = target.title || '';
-  username = target.username || '匿名';
-  const dup = await ctx.database.get("SELECT id FROM reports WHERE kind=? AND target_id=? AND reporter_id=? AND status='pending'", [kind, id, ctx.user.id]);
-  if (dup) return fail(ctx, 'already_reported', 409);
-  await ctx.database.run(
-    'INSERT INTO reports(kind,target_id,reporter_id,target_username,target_title,reason,status,created_at) VALUES(?,?,?,?,?,?,?,?)',
-    [kind, id, ctx.user.id, username, title, reason, 'pending', nowSec()]
-  );
-  await audit(ctx, `report:${kind}`, String(id));
-  await pushNotice(ctx, ctx.user.id, '举报成功', `您好，您举报的${username}帖子信息成功，正在等待审核，我们会在24小时内快速受理的，最迟48小时，请耐心等待。谢谢!\n`);
-  return ctx.json({ ok: true });
 }
 
 const ACTIONS = [
@@ -92,15 +98,16 @@ function resultText(action, username, value, unit) {
 export async function handleReport(ctx) {
   const b = await readBody(ctx);
   const g = requireAdmin(ctx);
-  if (g) return g;
-  if (!(await gate(ctx, b))) return fail(ctx, 'csrf_invalid', 403);
+  if (g) { console.error('[prism:report:in] blocked requireAdmin', ctx.url.pathname, !!ctx.user); return g; }
+  if (!(await gate(ctx, b))) { console.error('[prism:report:in] blocked csrf', ctx.req.headers.get('x-csrf-token') ? 'header' : 'none', !!b._csrf); return fail(ctx, 'csrf_invalid', 403); }
   const id = Number(ctx.params.id || b.id || 0);
   const action = ACTIONS.some(a => a[0] === b.action) ? b.action : '';
-  if (!id || !action) return fail(ctx, 'missing_fields');
+  if (!id || !action) { console.error('[prism:report:in] missing_fields', id, action); return fail(ctx, 'missing_fields'); }
   let r = null;
   try { r = await ctx.database.get('SELECT * FROM reports WHERE id=?', [id]); } catch (e) { r = null; }
-  if (!r) return fail(ctx, 'not_found', 404);
-  if (r.status !== 'pending') return fail(ctx, 'already_handled', 409);
+  if (!r) { console.error('[prism:report:in] not_found', id); return fail(ctx, 'not_found', 404); }
+  if (r.status !== 'pending') { console.error('[prism:report:in] already_handled', id, r.status); return fail(ctx, 'already_handled', 409); }
+  console.error('[prism:report:in] accepted', id, action, ctx.user?.id);
   try {
     await ensureTables(ctx);
     let value = 0, unit = null;

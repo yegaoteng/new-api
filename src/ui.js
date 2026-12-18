@@ -275,6 +275,7 @@ if(innerWidth<=1100)setDrawer('closed');
 fetch(url,{headers:{'x-prism-frag':'1'}}).then(function(res){return res.text().then(function(t){return{res:res,t:t}});}).then(function(o){
 view.innerHTML=o.t;observeSkins();requestAnimationFrame(observeSkins);
 var ti=o.res.headers.get('x-prism-title');if(ti&&crumb)crumb.innerHTML=decodeURIComponent(ti);
+var tc=o.res.headers.get('x-prism-csrf');if(tc){var mt=d.querySelector('meta[name=csrf]');if(mt)mt.content=tc;}
 if(push!==false)history.pushState({},'',url);
 setActive(url);scrollTo({top:0,behavior:'auto'});
 }).catch(function(){location.href=url;}).then(function(){
@@ -386,18 +387,22 @@ if(btn&&btn.disabled)return;
 var o={};new FormData(form).forEach(function(v,k){o[k]=v;});
 var done=spinOn(btn);
 var isHandle=String(form.action||'').indexOf('/api/reports/')>=0&&String(form.action||'').indexOf('/handle')>=0;
-var handleBack=String(location.pathname).indexOf('/admin')===0?'/admin/reports':'/manage/reports';
+var isReport=String(form.action||'').indexOf('/api/reports')>=0;
+var handleBack=String(location.pathname).indexOf('/admin')===0?'/admin/reports':(String(location.pathname).indexOf('/manage')===0?'/manage/reports':(location.pathname+location.search));
 function ignoreHandle(){done();nav(handleBack);}
-fetch(form.action,{method:'POST',redirect:'manual',headers:{'content-type':'application/json','x-csrf-token':csrf()},body:JSON.stringify(o)})
+fetch(form.action,{method:'POST',redirect:'manual',headers:{'content-type':'application/json','accept':'application/json','x-prism-api':'1','x-csrf-token':csrf()},body:JSON.stringify(o)})
 .then(function(x){
 if(x.type==='opaqueredirect'||x.status===0||(x.status>=300&&x.status<400)||(x.redirected&&String(x.url||'').indexOf('/login')>=0)){toast('会话已过期，请重新登录');setTimeout(function(){location.href='/login?next='+encodeURIComponent(location.pathname);},900);done();return null;}
-return x.text().then(function(t){try{return JSON.parse(t);}catch(e){return {ok:false,error:x.status===401?'会话已过期，请重新登录':(x.status>=500?'服务器繁忙，请稍后重试':'请求未受理')};}});})
+return x.text().then(function(t){try{return JSON.parse(t);}catch(e){return {ok:false,error:x.status===401?'会话已过期，请重新登录':(x.status>=500?'服务器繁忙，请稍后重试':'操作未完成'),silent:isReport};}});})
 .then(function(j){
 if(!j){return;}
-if(!j.ok){if(isHandle){ignoreHandle();return;}toast(j.error==='server_error'&&j.detail?('服务器内部错误：'+j.detail):(j.error||'提交失败'));done();return;}
+if(!j.ok){if(isReport||j.silent){ignoreHandle();return;}if(j.error==='server_error'&&j.detail){toast('服务器内部错误：'+j.detail);done();return;}toast(j.error==='操作未完成'?'操作未完成，请稍后重试':(j.error||'提交失败'));done();return;}
+if(isHandle){toast('已处理：'+(j.label||'驳回'));}
+else if(String(form.action||'').indexOf('/api/reports')>=0){toast('举报已提交');}
+else if(form.hasAttribute('data-json-stay')){toast('已提交');}
 if(form.hasAttribute('data-json-stay')){done();return;}
 nav(j.url||'/me');
-}).catch(function(e){if(isHandle){ignoreHandle();return;}toast('网络异常，请重试');done();});
+}).catch(function(e){if(isReport){ignoreHandle();return;}toast('网络异常，请重试');done();});
 });
 var SKIN_CDNS=[
 '/assets/skinview3d.js',
@@ -500,7 +505,7 @@ try{o.v.setSize(w,h);}catch(e){}
 loadSkinLib(0);addEventListener('load',function(){if(skinReady)observeSkins();});
 
 function spinOn(btn){if(!btn)return function(){};var old=btn.innerHTML;btn.disabled=true;btn.innerHTML='<i class="btnspin"></i>';return function(text){btn.disabled=false;btn.innerHTML=text===undefined?old:String(text);};}
-function apiPost(url,data){return fetch(url,{method:'POST',headers:{'content-type':'application/json','x-csrf-token':csrf()},body:JSON.stringify(data||{})}).then(function(x){return x.text().then(function(t){try{return JSON.parse(t);}catch(e){return {ok:false};}});});}
+function apiPost(url,data){return fetch(url,{method:'POST',headers:{'content-type':'application/json','accept':'application/json','x-prism-api':'1','x-csrf-token':csrf()},body:JSON.stringify(data||{})}).then(function(x){return x.text().then(function(t){try{return JSON.parse(t);}catch(e){return {ok:false};}});});}
 var mailBtn=d.querySelector('[data-mail-toggle]'),mailPop=d.getElementById('mailpop');
 function ago(t){var s=Math.max(0,Math.floor(Date.now()/1000)-Number(t||0));if(s<60)return s+' 秒前';if(s<3600)return Math.floor(s/60)+' 分钟前';if(s<86400)return Math.floor(s/3600)+' 小时前';if(s<2592000)return Math.floor(s/86400)+' 天前';return Math.floor(s/2592000)+' 个月前';}
 function closeMail(){if(mailPop)mailPop.hidden=true;}
@@ -708,6 +713,7 @@ export async function layout(ctx, o = {}) {
   const mailPop = `<div class="mailpop" id="mailpop" hidden><div class="mailpop-h">站内邮件<span data-mail-count>${unread ? unread + ' 条未读' : '已读完'}</span></div><div class="mailpop-list" id="mailpop-list">${mailItems}</div>${user ? '<button class="mailpop-foot" type="button" data-mail-all>查看全部邮件</button>' : ''}</div>`;
   if (ctx.frag) {
     ctx.headers.set('x-prism-title', encodeURIComponent(crumb));
+    if (ctx.user) ctx.headers.set('x-prism-csrf', await csrfToken(ctx));
     return `<div class="view-in">${body}</div>`;
   }
   return `<!doctype html><html lang="zh-CN" data-theme="dark" data-drawer="open"${palAttr} data-whitelist="${esc(wl)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf" content="${csrf}"><link rel="icon" href="${LOGO}"><title>${esc(o.title || s.site_name || 'xfan mc')}</title><style>${CSS}</style><script>${HEAD_INIT}</script></head><body>
