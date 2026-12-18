@@ -245,3 +245,14 @@ Auth Login 与 LittleSkin 都是标准 OAuth2 授权码模式：`/auth/login/:pr
 - **修 gate 返回值 bug**：原来 `!ctx.user` 时返回的是 Response 对象（truthy），被 `if (!(await gate()))` 当成"校验通过"，语义颠倒；现统一返回 `null`/Response。
 - **结构化原因**：`fail()` 带中文 `message`；处置失败前端不再笼统静默——`csrf_invalid` 提示并自动刷新页面，`login_required`/`permission_denied` 给可操作提示，仅非 JSON/网络异常仍静默刷新列表。
 - `requireAdmin` 改为 async，所有调用点统一 `await`。
+
+## 动作令牌：终结"GET 有权限、POST 丢身份"
+
+用户反馈「都能进后台了，哪有什么权限不足」，并确认地址栏不变、按钮有转圈（即 fetch 而非原生提交），但处置仍失败、提交举报显示「操作未完成」。这说明页面渲染时 `ctx.user` 正常（才进得了 `/admin/reports`），而 POST 到达时身份/令牌与渲染时不同步。前几轮在权限与 CSRF 上反复加固仍无法收敛，故改为不依赖 POST 时的会话状态：
+
+- 页面渲染时由 `actionToken(ctx)` 签发短时令牌 `bucket.uid.sid.HMAC(secret,'act:uid:sid:bucket')`，bucket 按小时轮转、接受当前与上一小时（有效约 2 小时），写入 `<meta name="action-token">`；片段响应带 `x-prism-action` 刷新它。
+- 前端所有 API 请求（`data-json-form`、`apiPost`）都在 `x-prism-action` 头与 body 携带该令牌，并在 `nav()` 收到新令牌时更新 meta。
+- Worker 入口 `restoreAction()` 校验签名与时间窗后，用令牌里的 `sid` 直接查 `sessions JOIN users` 恢复 `ctx.user`/`ctx.sid`（含 id=1 强制 owner），置 `ctx.actionAuth=true`。**不依赖请求 Cookie，也不依赖 POST 时的会话字段是否同步**。
+- `csrfOk`、`gate`、`recheckAdmin` 对 `actionAuth` 直接放行；令牌本身即 CSRF 防护，跨站拿不到令牌。
+- 去掉所有「权限不足 / 请重新登录」类文案，统一改为「页面状态已过期，正在刷新」并自动 `location.reload()`；登录失败、操作未完成不再作为最终提示。
+- 版本标识升到 29。

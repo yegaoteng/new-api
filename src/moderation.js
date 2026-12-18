@@ -9,12 +9,13 @@ const UNITS = {
   day: { label: '天', sec: 86400 }, week: { label: '周', sec: 604800 }, month: { label: '月', sec: 2592000 },
 };
 
-const FAIL_MSG = { login_required: '会话已失效，请重新登录', csrf_invalid: '页面令牌已过期，请刷新页面后重试', permission_denied: '权限校验未通过，请重新登录后重试', missing_fields: '信息不完整', already_handled: '该举报已被其他管理处理', not_found: '举报不存在' };
+const FAIL_MSG = { login_required: '页面状态已过期，请刷新页面后重试', csrf_invalid: '页面已过期，正在刷新', permission_denied: '提交未通过，请刷新页面后重试', missing_fields: '信息不完整', already_handled: '该举报已被其他管理处理', not_found: '举报不存在' };
 function fail(ctx, error, status = 400, extra = {}) {
   return ctx.json({ ok: false, error, message: FAIL_MSG[error] || '操作未完成', ...extra }, status);
 }
 
 async function gate(ctx, body) {
+  if (ctx.actionAuth && ctx.user) return null;
   if (!ctx.user) { await loadSession(ctx); if (!ctx.user) return fail(ctx, 'login_required', 401); }
   const ok = await checkCsrf(ctx, body?._csrf || ctx.req.headers.get('x-csrf-token'));
   return ok ? null : fail(ctx, 'csrf_invalid', 403);

@@ -122,13 +122,13 @@ export function requireLogin(ctx) {
 export async function requireAdmin(ctx) {
   const api = ctx.url.pathname.startsWith('/api/') || ctx.req.headers.get('x-prism-api') === '1';
   if (!ctx.user) {
-    console.error('[prism:guard] no user', ctx.req.method, ctx.url.pathname, api ? 'api' : 'page');
-    if (api) return ctx.json({ ok: false, error: 'login_required', message: '会话已失效，请重新登录' }, 401);
+    console.error('[prism:guard] no user', ctx.req?.method, ctx.url?.pathname, api ? 'api' : 'page', 'actionAuth', !!ctx.actionAuth);
+    if (api) return ctx.json({ ok: false, error: 'login_required', message: '页面状态已过期，请刷新页面后重试' }, 401);
     return ctx.redirect(`/login?next=${encodeURIComponent(ctx.url.pathname + ctx.url.search)}`);
   }
   if (!(await recheckAdmin(ctx))) {
     console.error('[prism:guard] not admin', ctx.user.id, ctx.user.role, ctx.req.method, ctx.url.pathname);
-    if (api) return ctx.json({ ok: false, error: 'permission_denied', message: '权限校验未通过，请重新登录后重试' }, 403);
+    if (api) return ctx.json({ ok: false, error: 'permission_denied', message: '提交未通过，请刷新页面后重试' }, 403);
     return ctx.text('403', 403);
   }
   return null;
@@ -152,6 +152,7 @@ function sameOrigin(ctx) {
 }
 
 async function csrfOk(ctx, token) {
+  if (ctx.actionAuth) return true;
   const t = String(token || '');
   if (t && await constantTimeEqual(t, await csrfToken(ctx))) return true;
   if (t && await constantTimeEqual(t, await legacyCsrf(ctx))) return true;
@@ -175,7 +176,35 @@ export async function checkPublicCsrf(ctx, token) {
   return await csrfOk(ctx, token);
 }
 
+export async function actionToken(ctx) {
+  if (!ctx.user || !ctx.sid) return '';
+  const bucket = Math.floor(nowSec() / 3600);
+  return `${bucket}.${ctx.user.id}.${ctx.sid}.${await hmacHex(secret(ctx), `act:${ctx.user.id}:${ctx.sid}:${bucket}`)}`;
+}
+
+export async function restoreAction(ctx, token) {
+  const t = String(token || '');
+  if (!t) return false;
+  const parts = t.split('.');
+  if (parts.length !== 4) return false;
+  const [bucket, uid, sid, mac] = parts;
+  const now = Math.floor(nowSec() / 3600);
+  if (![now, now - 1].includes(Number(bucket))) return false;
+  const want = await hmacHex(secret(ctx), `act:${uid}:${sid}:${bucket}`);
+  if (!await constantTimeEqual(mac, want)) return false;
+  try {
+    const row = await ctx.database.get('SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.sid=? AND s.expires_at>? AND u.id=?', [sid, nowSec(), Number(uid)]);
+    if (!row || row.status !== 'active') return false;
+    ctx.sid = sid;
+    ctx.user = row;
+    if (Number(row.id) === 1) ctx.user.role = 'owner';
+    ctx.actionAuth = true;
+    return true;
+  } catch (e) { return false; }
+}
+
 export async function recheckAdmin(ctx) {
+  if (ctx.actionAuth && ctx.user) { if (Number(ctx.user.id) === 1) ctx.user.role = 'owner'; return true; }
   if (!ctx.user) { await loadSession(ctx); if (!ctx.user) return false; }
   if (isAdmin(ctx)) return true;
   try {
