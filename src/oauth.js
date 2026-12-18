@@ -120,8 +120,17 @@ export function requireLogin(ctx) {
 }
 
 export function requireAdmin(ctx) {
-  if (!ctx.user) return ctx.redirect(`/login?next=${encodeURIComponent(ctx.url.pathname + ctx.url.search)}`);
-  if (!isAdmin(ctx)) return ctx.text('403', 403);
+  const api = ctx.url.pathname.startsWith('/api/') || ctx.req.headers.get('x-prism-api') === '1';
+  if (!ctx.user) {
+    console.error('[prism:guard] no user', ctx.req.method, ctx.url.pathname, api ? 'api' : 'page');
+    if (api) return ctx.json({ ok: false, error: 'login_required', message: '会话已失效，请重新登录' }, 401);
+    return ctx.redirect(`/login?next=${encodeURIComponent(ctx.url.pathname + ctx.url.search)}`);
+  }
+  if (!isAdmin(ctx)) {
+    console.error('[prism:guard] not admin', ctx.user.id, ctx.user.role, ctx.req.method, ctx.url.pathname);
+    if (api) return ctx.json({ ok: false, error: 'permission_denied', message: '权限不足，请重新登录后再试' }, 403);
+    return ctx.text('403', 403);
+  }
   return null;
 }
 

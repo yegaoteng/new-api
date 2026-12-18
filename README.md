@@ -226,3 +226,12 @@ Auth Login 与 LittleSkin 都是标准 OAuth2 授权码模式：`/auth/login/:pr
 
 - **CSRF 稳定性**：原 `csrfToken = HMAC(secret, 'csrf:'+sid+':'+uid)` 绑定会话 sid，而 `<meta name=csrf>` 只在整页输出、片段导航不更新。重新登录换 sid、或页面缓存旧 meta 时，令牌失效 → 403 `csrf_invalid` → 前端静默忽略 → 库里毫无变化，正好吻合实测数据。现改为 `HMAC(secret,'csrf:u:'+uid)` 稳定令牌，`checkCsrf`/`checkPublicCsrf` 同时兼容旧格式；片段响应新增 `x-prism-csrf` 响应头，前端 `nav()` 收到后刷新 meta。
 - **诊断日志**：`handleReport` 入口与每个前置校验失败分支都打 `[prism:report:in] blocked requireAdmin / blocked csrf / missing_fields / not_found / already_handled / accepted`，Workers 日志一眼可看出请求到没到、卡在哪层。
+
+## 修复处置时弹出英文 "forbidden"
+
+`forbidden` 来自 `apiNormalize` 把非 JSON 的 403（如 `requireAdmin` 的 `ctx.text('403')`）转成 `{ok:false,error:'forbidden'}`，旧版前端把 `j.error` 原样 toast 出来。它同时印证了「请求被前置校验拦下、未进 handleReport 主体」的判断。
+
+- `requireAdmin` 对 API 请求（pathname `/api/` 或 `x-prism-api:1`）直接返回结构化 JSON：未登录 `login_required` 401、非管理 `permission_denied` 403，均带可读 `message`；并打 `[prism:guard]` 日志（含 user id / role / method / path）。页面 guard 行为不变。
+- `apiNormalize` 不再返回裸 `forbidden`，改 `permission_denied` + 中文 message，并打 `[prism:api:normalize] non-json / non-response` 日志，含 status、content-type、user id。
+- 前端加 `ERRMAP` 中文错误码映射与 `errmsg(j)`，优先 `j.message`；任何表单失败都不再弹英文码。举报类请求仍一律静默忽略并刷新列表。
+- 页面 `<head>` 加 `<meta name="prism-ver" content="28">`，便于确认浏览器拿到的是最新版脚本（旧缓存页面没有这一行）。

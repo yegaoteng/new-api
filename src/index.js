@@ -135,13 +135,17 @@ function apiWrap(fn) {
 
 function apiNormalize(ctx, res) {
   if (typeof res === 'string' || !res || typeof res.headers?.get !== 'function') {
-    return ctx.json({ ok: false, error: 'forbidden' }, 403);
+    console.error('[prism:api:normalize] non-response', ctx.req.method, ctx.url.pathname, ctx.user?.id, typeof res);
+    return ctx.json({ ok: false, error: 'permission_denied', message: '会话已失效或权限不足，请重新登录后重试' }, 403);
   }
   const loc = res.headers.get('location') || '';
-  if (loc.includes('/login')) return ctx.json({ ok: false, error: 'login_required' }, 401);
-  if (res.status >= 300 && res.status < 400) return ctx.json({ ok: false, error: 'login_required' }, 401);
+  if (loc.includes('/login')) return ctx.json({ ok: false, error: 'login_required', message: '会话已失效，请重新登录' }, 401);
+  if (res.status >= 300 && res.status < 400) return ctx.json({ ok: false, error: 'login_required', message: '会话已失效，请重新登录' }, 401);
   const ct = res.headers.get('content-type') || '';
-  if (!ct.includes('json')) return ctx.json({ ok: false, error: 'forbidden' }, 403);
+  if (!ct.includes('json')) {
+    console.error('[prism:api:normalize] non-json', ctx.req.method, ctx.url.pathname, res.status, ct, ctx.user?.id);
+    return ctx.json({ ok: false, error: 'permission_denied', message: '会话已失效或权限不足，请重新登录后重试' }, res.status >= 500 ? 500 : 403);
+  }
   return res;
 }
 

@@ -249,6 +249,8 @@ const JS = `
 var d=document,r=document.documentElement,view=d.getElementById('view'),crumb=d.querySelector('.crumb');
 function csrf(){return (d.querySelector('meta[name=csrf]')||{}).content||'';}
 var toastTimer=0;
+var ERRMAP={login_required:'会话已失效，请重新登录',csrf_invalid:'页面已过期，请刷新后重试',permission_denied:'会话已失效或权限不足，请重新登录后重试',already_handled:'该举报已被其他管理处理',already_reported:'您已举报过该内容',title_locked:'头衔未解锁',cooldown:'发送过于频繁',target_not_found:'目标不存在',not_found:'内容不存在',missing_fields:'信息不完整',forbidden:'权限不足，请重新登录后重试'};
+function errmsg(j){return (j&&j.message)||ERRMAP[j&&j.error]||(j&&j.error)||'操作未完成';}
 function toast(m){var e=d.querySelector('.toast');if(!e)return;clearTimeout(toastTimer);
 e.textContent=String(m||'');var bar=d.createElement('i');bar.className='tbar';e.appendChild(bar);
 e.className='toast';void e.offsetWidth;e.className='toast show';
@@ -393,10 +395,10 @@ function ignoreHandle(){done();nav(handleBack);}
 fetch(form.action,{method:'POST',redirect:'manual',headers:{'content-type':'application/json','accept':'application/json','x-prism-api':'1','x-csrf-token':csrf()},body:JSON.stringify(o)})
 .then(function(x){
 if(x.type==='opaqueredirect'||x.status===0||(x.status>=300&&x.status<400)||(x.redirected&&String(x.url||'').indexOf('/login')>=0)){toast('会话已过期，请重新登录');setTimeout(function(){location.href='/login?next='+encodeURIComponent(location.pathname);},900);done();return null;}
-return x.text().then(function(t){try{return JSON.parse(t);}catch(e){return {ok:false,error:x.status===401?'会话已过期，请重新登录':(x.status>=500?'服务器繁忙，请稍后重试':'操作未完成'),silent:isReport};}});})
+return x.text().then(function(t){try{return JSON.parse(t);}catch(e){return {ok:false,error:x.status===401?'login_required':(x.status>=500?'server_error':'permission_denied'),silent:isReport};}});})
 .then(function(j){
 if(!j){return;}
-if(!j.ok){if(isReport||j.silent){ignoreHandle();return;}if(j.error==='server_error'&&j.detail){toast('服务器内部错误：'+j.detail);done();return;}toast(j.error==='操作未完成'?'操作未完成，请稍后重试':(j.error||'提交失败'));done();return;}
+if(!j.ok){if(isReport||j.silent){ignoreHandle();return;}if(j.error==='server_error'&&j.detail){toast('服务器内部错误：'+j.detail);done();return;}toast(errmsg(j));done();return;}
 if(isHandle){toast('已处理：'+(j.label||'驳回'));}
 else if(String(form.action||'').indexOf('/api/reports')>=0){toast('举报已提交');}
 else if(form.hasAttribute('data-json-stay')){toast('已提交');}
@@ -549,7 +551,7 @@ var sv=ev.target.closest('[data-appearance-save]');
 if(sv){var p=d.querySelector('.palcard.on'),t=d.querySelector('.tcard.on');
 if(!p||!t){toast('请先选择主题和头衔');return;}
 var sdone=spinOn(sv);apiPost('/api/appearance/save',{palette:p.getAttribute('data-palette'),title:t.getAttribute('data-title')}).then(function(j){
-sdone();if(!j.ok){toast(j.error==='title_locked'?'头衔未解锁':(j.error||'保存失败'));return;}
+sdone();if(!j.ok){toast(errmsg(j)||'保存失败');return;}
 r.setAttribute('data-palette',j.palette);localStorage.setItem('prism-palette',j.palette);if(window.prismParticle)prismParticle();
 var tmp=d.createElement('div');tmp.innerHTML=j.badge||'';var nb=tmp.firstElementChild;
 if(nb)d.querySelectorAll('.utitle').forEach(function(e){e.className=nb.className;e.innerHTML=nb.innerHTML;});
@@ -564,10 +566,10 @@ var sc=ev.target.closest('[data-send-code]');
 if(sc){var purpose=sc.getAttribute('data-send-code'),fo=sc.closest('form'),box=sc.closest('[data-code-field],.field')||fo;
 var acc=(purpose==='register'||purpose==='email')?((fo.querySelector('[name=email]')||{}).value||''):((fo.querySelector('[name=account]')||{}).value||'');
 var scdone=spinOn(sc);apiPost('/api/auth/code',{account:acc,purpose:purpose}).then(function(j){
-if(!j.ok){scdone();if(j.error!=='cooldown')toast(j.error||'发送失败');return;}
+if(!j.ok){scdone();if(j.error!=='cooldown')toast(errmsg(j));return;}
 var left=60,iv=setInterval(function(){left--;sc.disabled=left>0;sc.textContent=left>0?left+'s':'获取验证码';if(left<=0)clearInterval(iv);},1000);scdone('60s');sc.disabled=true;}).catch(function(){scdone();});return;}
 var eb=ev.target.closest('[data-egg-btn]');
-if(eb){var ebdone=spinOn(eb);apiPost('/api/appearance/egg',{}).then(function(j){ebdone();if(!j.ok){toast(j.error==='login_required'?'请先登录':(j.error||'操作失败'));return;}
+if(eb){var ebdone=spinOn(eb);apiPost('/api/appearance/egg',{}).then(function(j){ebdone();if(!j.ok){toast(errmsg(j));return;}
 if(j.unlocked){toast('已解锁头衔：'+j.name);if(location.pathname==='/appearance')nav('/appearance');}
 else toast('彩蛋 '+j.count+'/5');}).catch(function(){ebdone();toast('操作失败');});return;}
 var mr=ev.target.closest('[data-mail-read]');
@@ -716,7 +718,7 @@ export async function layout(ctx, o = {}) {
     if (ctx.user) ctx.headers.set('x-prism-csrf', await csrfToken(ctx));
     return `<div class="view-in">${body}</div>`;
   }
-  return `<!doctype html><html lang="zh-CN" data-theme="dark" data-drawer="open"${palAttr} data-whitelist="${esc(wl)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf" content="${csrf}"><link rel="icon" href="${LOGO}"><title>${esc(o.title || s.site_name || 'xfan mc')}</title><style>${CSS}</style><script>${HEAD_INIT}</script></head><body>
+  return `<!doctype html><html lang="zh-CN" data-theme="dark" data-drawer="open"${palAttr} data-whitelist="${esc(wl)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf" content="${csrf}"><meta name="prism-ver" content="28"><link rel="icon" href="${LOGO}"><title>${esc(o.title || s.site_name || 'xfan mc')}</title><style>${CSS}</style><script>${HEAD_INIT}</script></head><body>
 <canvas id="prism-bg"></canvas><div class="drawer-scrim"></div>
 <aside class="sidebar"><a class="logo" href="/"><img class="logoimg" src="${LOGO}" alt=""><span>${esc(s.site_name || 'xfan mc')}</span></a><div class="group">导航</div>${navHtml}${staffNav}<div class="drawer-status">正在切换页面…</div><button class="foot" type="button" data-egg-btn>by xfan</button></aside>
 <div class="main"><header class="topbar"><div class="lead"><button class="btn btn-sm btn-ghost navicon" data-drawer-toggle title="展开/收起侧栏"><i></i></button></div><div class="crumb">${esc(crumb)}</div><div class="actions">${mail}<button class="btn btn-sm btn-ghost themeicon" data-theme-toggle title="切换亮暗色"><i></i></button>${account}</div></header>
