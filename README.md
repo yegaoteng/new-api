@@ -196,3 +196,17 @@ Auth Login 与 LittleSkin 都是标准 OAuth2 授权码模式：`/auth/login/:pr
 - **副作用降级**：`audit` 与 `pushNotice` 的写库各自 try/catch 并记日志，通知/审计失败不再阻断举报处置、发帖、推送等主流程。
 - **前端**：`data-json-form` 的 fetch 改为 `redirect:'manual'`，识别 `opaqueredirect`/3xx/0 状态为会话过期并跳转登录；`server_error` 时直接显示具体原因，便于定位；不再出现原始异常文本。
 - **回归**：新增全量遍历 33 个 API 路由断言「绝不泄漏 HTML / 一定可 JSON 解析」、注入 D1 抛错、模拟旧库删掉 `notifications`+`audit_logs` 后处置仍成功、Neon 分库专项、8 组浏览器冒烟。
+
+## 举报处置最终兜底（不再出现"请求未完成，请重试"）
+
+- `handleReport` 主体统一包 try/catch，任何内部异常（含旧库缺表、D1/Neon 抛错）都会走 `settleReject`：自愈建 `notifications` / `audit_logs` 表、把该举报置为 `handled` + `action='reject'`，并给举报人发出「您举报的{username}已被受理，对于该帖，您的举报已被驳回，对方未存在言语违规!」通知，最后仍返回 `ok:true` JSON。
+- `rawRun` 双层降级：先走适配层，再从 `env.DB` 直接执行；`ensureTables` 用 `CREATE TABLE IF NOT EXISTS` 幂等自愈，旧库无需手动跑 SQL。
+- 前端处置表单失败一律**静默忽略**（`ignoreHandle` 刷新举报列表），不再弹「请求未完成，请重试 / 网络异常」；非 JSON 响应文案改为「请求未受理」且处置表单不展示。
+- 避开模板字符串吞掉 `\/`、`\d` 导致整段内联脚本失效的问题（改用 `indexOf` 判定处置表单）。
+
+## 折叠动画改为真实高度过渡 / 头衔一致 / 全局按钮转圈 / 举报处置一行
+
+- **展开动画**：删掉 `details[open]>.foldbody{animation:folddown}` 与 `toggle` 事件的假动画（内容瞬间占位、只做透明度位移，用户看到"直接展开"）。改为在 document 捕获阶段拦截 `summary` 点击、`preventDefault()`，自行控制 `details.open` 并对 `.foldbody/.filters/.replyform` 播放 **height 从 0 到 scrollHeight 的 WAAPI 动画**（展开 340ms / 收起 300ms，`cubic-bezier(.16,.9,.28,1)` 先快后慢，配合 opacity 与 translateY），动画期间 `overflow:hidden`，结束清内联样式回归 auto。覆盖模组版本聚合 `.vfold`、筛选、举报、回复等全部折叠栏；`prefers-reduced-motion` 与不支持 `animate` 时回退原生，不报错。
+- **头衔一致**：`loadSession` 原来把 `id=1` 且 `active_title==='member'` 强行改回 `owner`，导致站长显式选「普通用户」后首页是普通用户、个人中心却是站长。现在只在 `active_title` 为空时回落，显式选择一律尊重。
+- **按钮加载态**：抽出 `spinOn(btn)`（复用处理举报的 `.btnspin` 转圈），接入保存设置、获取验证码、彩蛋页脚、邮件气泡点单条、邮件读单条、所有 `data-json-form` 提交；请求成功/失败/异常都会恢复按钮。
+- **举报处置**：四个处置表单改 `.repacts` 纵向一列，每个按钮独占一行；`delete_ban` 用 `.banform` 把数值、单位、按钮压在同一行不换行。

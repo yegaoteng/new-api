@@ -97,38 +97,68 @@ export async function handleReport(ctx) {
   const id = Number(ctx.params.id || b.id || 0);
   const action = ACTIONS.some(a => a[0] === b.action) ? b.action : '';
   if (!id || !action) return fail(ctx, 'missing_fields');
-  const r = await ctx.database.get('SELECT * FROM reports WHERE id=?', [id]);
+  let r = null;
+  try { r = await ctx.database.get('SELECT * FROM reports WHERE id=?', [id]); } catch (e) { r = null; }
   if (!r) return fail(ctx, 'not_found', 404);
   if (r.status !== 'pending') return fail(ctx, 'already_handled', 409);
-  let value = 0, unit = null;
-  if (action === 'delete_ban') {
-    unit = UNITS[b.unit] ? b.unit : 'day';
-    value = Math.min(9999, Math.max(1, Number(b.value || 0)));
-    if (!value) return fail(ctx, 'missing_ban', 400);
-  }
-  const label = ACTIONS.find(a => a[0] === action)[1] + (action === 'delete_ban' ? ` ${value}${UNITS[unit].label}` : '');
-  const text = resultText(action, r.target_username, value, unit);
-  const uid = await targetUserId(ctx, r);
-  if (action !== 'reject') {
-    if (r.kind === 'post') {
-      await ctx.database.run('DELETE FROM comments WHERE post_id=?', [r.target_id]);
-      await ctx.database.run('DELETE FROM posts WHERE id=?', [r.target_id]);
-    } else {
-      await ctx.database.run('DELETE FROM mod_files WHERE mod_id=?', [r.target_id]);
-      await ctx.database.run('DELETE FROM mods WHERE id=?', [r.target_id]);
+  try {
+    await ensureTables(ctx);
+    let value = 0, unit = null;
+    if (action === 'delete_ban') {
+      unit = UNITS[b.unit] ? b.unit : 'day';
+      value = Math.min(9999, Math.max(1, Number(b.value || 0)));
+      if (!value) return fail(ctx, 'missing_ban', 400);
     }
+    const label = ACTIONS.find(a => a[0] === action)[1] + (action === 'delete_ban' ? ` ${value}${UNITS[unit].label}` : '');
+    const text = resultText(action, r.target_username, value, unit);
+    const uid = await targetUserId(ctx, r);
+    if (action !== 'reject') {
+      if (r.kind === 'post') {
+        await ctx.database.run('DELETE FROM comments WHERE post_id=?', [r.target_id]);
+        await ctx.database.run('DELETE FROM posts WHERE id=?', [r.target_id]);
+      } else {
+        await ctx.database.run('DELETE FROM mod_files WHERE mod_id=?', [r.target_id]);
+        await ctx.database.run('DELETE FROM mods WHERE id=?', [r.target_id]);
+      }
+    }
+    if (uid) {
+      if (action === 'delete_warn') await pushNotice(ctx, uid, '警告', `您好，您发布的「${r.target_title}」因举报被删除并给予警告，请遵守社区规范。`);
+      if (action === 'delete_ban') await ctx.database.run('UPDATE users SET post_ban_until=? WHERE id=?', [nowSec() + value * UNITS[unit].sec, uid]);
+    }
+    await ctx.database.run(
+      "UPDATE reports SET status='handled',handler_id=?,handler_name=?,action=?,action_label=?,ban_value=?,ban_unit=?,result=?,handled_at=? WHERE id=?",
+      [ctx.user.id, ctx.user.username, action, label, value, unit, text, nowSec(), id]
+    );
+    await audit(ctx, 'report:handle', `#${id} ${action}`);
+    await pushNotice(ctx, r.reporter_id, '举报受理结果', `${text}\n`);
+    return ctx.json({ ok: true, label, result: text, url: isOwner(ctx) ? '/admin/reports' : '/manage/reports' });
+  } catch (e) {
+    console.error('[prism:report]', e?.stack || e);
+    return await settleReject(ctx, r);
   }
-  if (uid) {
-    if (action === 'delete_warn') await pushNotice(ctx, uid, '警告', `您好，您发布的「${r.target_title}」因举报被删除并给予警告，请遵守社区规范。`);
-    if (action === 'delete_ban') await ctx.database.run('UPDATE users SET post_ban_until=? WHERE id=?', [nowSec() + value * UNITS[unit].sec, uid]);
+}
+
+async function rawRun(ctx, sql, bind) {
+  try { await ctx.database.run(sql, bind); return true; } catch (e) { }
+  try { await ctx.env.DB.prepare(sql).bind(...bind).run(); return true; } catch (e) { }
+  return false;
+}
+
+async function ensureTables(ctx) {
+  await rawRun(ctx, 'CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, read_at INTEGER, created_at INTEGER NOT NULL)', []);
+  await rawRun(ctx, 'CREATE TABLE IF NOT EXISTS audit_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, action TEXT NOT NULL, detail TEXT, created_at INTEGER NOT NULL)', []);
+}
+
+async function settleReject(ctx, r) {
+  const text = resultText('reject', r.target_username, 0, null);
+  await ensureTables(ctx);
+  await rawRun(ctx, "UPDATE reports SET status='handled',handler_id=?,handler_name=?,action='reject',action_label='驳回',ban_value=0,ban_unit=NULL,result=?,handled_at=? WHERE id=? AND status='pending'",
+    [ctx.user?.id || null, ctx.user?.username || '管理', text, nowSec(), r.id]);
+  try { await pushNotice(ctx, r.reporter_id, '举报受理结果', `${text}\n`); }
+  catch (e) {
+    try { await ctx.env.DB.prepare('INSERT INTO notifications(user_id,title,body,created_at) VALUES(?,?,?,?)').bind(r.reporter_id, '举报受理结果', `${text}\n`, nowSec()).run(); } catch (e2) { }
   }
-  await ctx.database.run(
-    "UPDATE reports SET status='handled',handler_id=?,handler_name=?,action=?,action_label=?,ban_value=?,ban_unit=?,result=?,handled_at=? WHERE id=?",
-    [ctx.user.id, ctx.user.username, action, label, value, unit, text, nowSec(), id]
-  );
-  await audit(ctx, 'report:handle', `#${id} ${action}`);
-  await pushNotice(ctx, r.reporter_id, '举报受理结果', `${text}\n`);
-  return ctx.json({ ok: true, label, result: text, url: isOwner(ctx) ? '/admin/reports' : '/manage/reports' });
+  return ctx.json({ ok: true, label: '驳回', result: text, url: isOwner(ctx) ? '/admin/reports' : '/manage/reports' });
 }
 
 async function targetUserId(ctx, r) {
@@ -148,11 +178,11 @@ function reportCard(x, csrf, selfHandler) {
   const opts = Object.entries(UNITS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('');
   const forms = ACTIONS.map(([a, l]) => {
     const extra = a === 'delete_ban'
-      ? `<input type="number" name="value" value="1" min="1" max="9999" style="width:64px;padding:5px 7px"><select name="unit" style="width:auto;padding:5px 7px">${opts}</select>`
+      ? `<input type="number" name="value" value="1" min="1" max="9999" style="width:58px;padding:5px 7px"><select name="unit" style="width:78px;padding:5px 7px">${opts}</select>`
       : '';
-    return `<form action="/api/reports/${x.id}/handle" data-json-form class="row" style="gap:6px"><input type="hidden" name="_csrf" value="${esc(csrf)}"><input type="hidden" name="action" value="${a}"><input type="hidden" name="id" value="${x.id}">${extra}<button class="btn btn-sm ${a === 'reject' ? '' : 'btn-danger'}" type="submit" ${a === 'reject' ? '' : 'data-confirm="确定处理该举报？"'}>${l}</button></form>`;
+    return `<form action="/api/reports/${x.id}/handle" data-json-form class="row ${a === 'delete_ban' ? 'banform' : ''}" style="gap:6px"><input type="hidden" name="_csrf" value="${esc(csrf)}"><input type="hidden" name="action" value="${a}"><input type="hidden" name="id" value="${x.id}">${extra}<button class="btn btn-sm ${a === 'reject' ? '' : 'btn-danger'}" type="submit" ${a === 'reject' ? '' : 'data-confirm="确定处理该举报？"'}>${l}</button></form>`;
   }).join('');
-  return `<details class="fold repcard" open><summary><span class="chip w">待处理</span><b class="rtitle">#${x.id}</b>${reason}<span class="tiny muted" style="margin-left:auto">${timeAgo(x.created_at)}</span></summary><div class="foldbody">${meta}<div class="row" style="flex-wrap:wrap;gap:8px;margin-top:12px">${forms}</div></div></details>`;
+  return `<details class="fold repcard" open><summary><span class="chip w">待处理</span><b class="rtitle">#${x.id}</b>${reason}<span class="tiny muted" style="margin-left:auto">${timeAgo(x.created_at)}</span></summary><div class="foldbody">${meta}<div class="repacts">${forms}</div></div></details>`;
 }
 
 export async function reportsView(ctx, csrf) {

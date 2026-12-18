@@ -102,7 +102,7 @@ export async function loadSession(ctx) {
   );
   if (!row || row.status !== 'active') return;
   ctx.sid = data.sid;
-  if (row.id === 1) { row.role = 'owner'; if (!row.active_title || row.active_title === 'member') row.active_title = 'owner'; }
+  if (row.id === 1) { row.role = 'owner'; if (!row.active_title) row.active_title = 'owner'; }
   ctx.user = row;
 }
 
