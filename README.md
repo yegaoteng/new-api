@@ -235,3 +235,13 @@ Auth Login 与 LittleSkin 都是标准 OAuth2 授权码模式：`/auth/login/:pr
 - `apiNormalize` 不再返回裸 `forbidden`，改 `permission_denied` + 中文 message，并打 `[prism:api:normalize] non-json / non-response` 日志，含 status、content-type、user id。
 - 前端加 `ERRMAP` 中文错误码映射与 `errmsg(j)`，优先 `j.message`；任何表单失败都不再弹英文码。举报类请求仍一律静默忽略并刷新列表。
 - 页面 `<head>` 加 `<meta name="prism-ver" content="28">`，便于确认浏览器拿到的是最新版脚本（旧缓存页面没有这一行）。
+
+## 站长本人仍被判权限不足：令牌同步问题终修
+
+现象：站长能打开 `/admin/reports` 完整后台（说明 `requireAdmin` 判定通过、会话有效、id=1/owner 无误），但点处置按钮弹「会话已失效或权限不足，请重新登录后重试」，退出重登也无效。该文案来自 `apiNormalize` 把非 JSON 的 403 转成 `permission_denied`，即**处置 POST 被前置校验挡下，主体未执行**，与 D1 中 reports 一直 pending、无受理通知完全吻合。根因是页面 `<meta name=csrf>` 的 HMAC 令牌与请求时刻服务端算出的值不同步（片段导航不刷 meta、重新登录换 sid、浏览器缓存旧页面三者任一个都会触发）。
+
+- **同源兜底**：`csrfOk` 在令牌不匹配时，校验 `Origin`/`Referer` 与 `BASE_URL` 同协议同主机即放行；会话 Cookie 为 `HttpOnly` + `SameSite=Lax`，跨站 POST 本就不带 Cookie，因此同源校验已提供等效 CSRF 防护。令牌优先、同源兜底，跨站且无令牌仍 403。所有分支打 `[prism:csrf]` 日志。
+- **会话自愈**：`checkCsrf` 与 `gate` 在 `ctx.user` 为空时重新 `loadSession`；`recheckAdmin` 从 DB 按 id 复核角色并修复 `ctx.user.role`（含 id===1 强制 owner）。
+- **修 gate 返回值 bug**：原来 `!ctx.user` 时返回的是 Response 对象（truthy），被 `if (!(await gate()))` 当成"校验通过"，语义颠倒；现统一返回 `null`/Response。
+- **结构化原因**：`fail()` 带中文 `message`；处置失败前端不再笼统静默——`csrf_invalid` 提示并自动刷新页面，`login_required`/`permission_denied` 给可操作提示，仅非 JSON/网络异常仍静默刷新列表。
+- `requireAdmin` 改为 async，所有调用点统一 `await`。

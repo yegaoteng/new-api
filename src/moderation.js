@@ -1,5 +1,5 @@
 import { readBody, esc, nowSec, timeAgo } from './core.js';
-import { checkCsrf, csrfToken, isAdmin, isOwner, requireAdmin } from './oauth.js';
+import { checkCsrf, csrfToken, isAdmin, isOwner, requireAdmin, loadSession, recheckAdmin } from './oauth.js';
 import { audit } from './db.js';
 import { adminLayout, layout, badge, empty, sectionHead } from './ui.js';
 import { pushNotice } from './auth.js';
@@ -9,13 +9,15 @@ const UNITS = {
   day: { label: '天', sec: 86400 }, week: { label: '周', sec: 604800 }, month: { label: '月', sec: 2592000 },
 };
 
-function fail(ctx, error, status = 400) {
-  return ctx.json({ ok: false, error }, status);
+const FAIL_MSG = { login_required: '会话已失效，请重新登录', csrf_invalid: '页面令牌已过期，请刷新页面后重试', permission_denied: '权限校验未通过，请重新登录后重试', missing_fields: '信息不完整', already_handled: '该举报已被其他管理处理', not_found: '举报不存在' };
+function fail(ctx, error, status = 400, extra = {}) {
+  return ctx.json({ ok: false, error, message: FAIL_MSG[error] || '操作未完成', ...extra }, status);
 }
 
-function gate(ctx, body) {
-  if (!ctx.user) return fail(ctx, 'login_required', 401);
-  return checkCsrf(ctx, body?._csrf || ctx.req.headers.get('x-csrf-token'));
+async function gate(ctx, body) {
+  if (!ctx.user) { await loadSession(ctx); if (!ctx.user) return fail(ctx, 'login_required', 401); }
+  const ok = await checkCsrf(ctx, body?._csrf || ctx.req.headers.get('x-csrf-token'));
+  return ok ? null : fail(ctx, 'csrf_invalid', 403);
 }
 
 function banLeft(row) {
@@ -47,7 +49,7 @@ function humanLeft(sec) {
 export async function createReport(ctx) {
   const b = await readBody(ctx);
   if (!ctx.user) return fail(ctx, 'login_required', 401);
-  if (!(await gate(ctx, b))) return fail(ctx, 'csrf_invalid', 403);
+  const gg = await gate(ctx, b); if (gg) return gg;
   const kind = b.kind === 'mod' ? 'mod' : 'post';
   const id = Number(b.target_id || 0);
   const reason = String(b.reason || '').trim().slice(0, 500);
@@ -97,9 +99,9 @@ function resultText(action, username, value, unit) {
 
 export async function handleReport(ctx) {
   const b = await readBody(ctx);
-  const g = requireAdmin(ctx);
+  const g = await requireAdmin(ctx);
   if (g) { console.error('[prism:report:in] blocked requireAdmin', ctx.url.pathname, !!ctx.user); return g; }
-  if (!(await gate(ctx, b))) { console.error('[prism:report:in] blocked csrf', ctx.req.headers.get('x-csrf-token') ? 'header' : 'none', !!b._csrf); return fail(ctx, 'csrf_invalid', 403); }
+  const gg = await gate(ctx, b); if (gg) { console.error('[prism:report:in] blocked csrf', ctx.req.headers.get('x-csrf-token') ? 'header' : 'none', !!b._csrf); return gg; }
   const id = Number(ctx.params.id || b.id || 0);
   const action = ACTIONS.some(a => a[0] === b.action) ? b.action : '';
   if (!id || !action) { console.error('[prism:report:in] missing_fields', id, action); return fail(ctx, 'missing_fields'); }
@@ -107,7 +109,8 @@ export async function handleReport(ctx) {
   try { r = await ctx.database.get('SELECT * FROM reports WHERE id=?', [id]); } catch (e) { r = null; }
   if (!r) { console.error('[prism:report:in] not_found', id); return fail(ctx, 'not_found', 404); }
   if (r.status !== 'pending') { console.error('[prism:report:in] already_handled', id, r.status); return fail(ctx, 'already_handled', 409); }
-  console.error('[prism:report:in] accepted', id, action, ctx.user?.id);
+  if (!(await recheckAdmin(ctx))) { console.error('[prism:report:in] recheck failed', ctx.user?.id, ctx.user?.role); return fail(ctx, 'permission_denied', 403); }
+  console.error('[prism:report:in] accepted', id, action, ctx.user?.id, ctx.user?.role);
   try {
     await ensureTables(ctx);
     let value = 0, unit = null;
@@ -209,7 +212,7 @@ export async function manageUsers(ctx) {
 const MANAGE_SECTIONS = [['review', '待审审核'], ['reports', '举报处理'], ['users', '用户查看']];
 
 export async function managePage(ctx) {
-  const g = requireAdmin(ctx);
+  const g = await requireAdmin(ctx);
   if (g) return g;
   const csrf = await csrfToken(ctx);
   const section = MANAGE_SECTIONS.some(s => s[0] === ctx.params.section) ? ctx.params.section : 'review';
@@ -228,10 +231,10 @@ export async function managePage(ctx) {
 }
 
 export async function notifyPush(ctx) {
-  const g = requireAdmin(ctx);
+  const g = await requireAdmin(ctx);
   if (g) return g;
   const b = await readBody(ctx);
-  if (!(await gate(ctx, b))) return fail(ctx, 'csrf_invalid', 403);
+  const gg = await gate(ctx, b); if (gg) return gg;
   if (!isOwner(ctx)) return fail(ctx, 'owner_only', 403);
   const title = String(b.title || '站点通知').trim().slice(0, 120);
   const text = String(b.body || '').trim().slice(0, 4000);

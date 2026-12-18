@@ -395,10 +395,15 @@ function ignoreHandle(){done();nav(handleBack);}
 fetch(form.action,{method:'POST',redirect:'manual',headers:{'content-type':'application/json','accept':'application/json','x-prism-api':'1','x-csrf-token':csrf()},body:JSON.stringify(o)})
 .then(function(x){
 if(x.type==='opaqueredirect'||x.status===0||(x.status>=300&&x.status<400)||(x.redirected&&String(x.url||'').indexOf('/login')>=0)){toast('会话已过期，请重新登录');setTimeout(function(){location.href='/login?next='+encodeURIComponent(location.pathname);},900);done();return null;}
-return x.text().then(function(t){try{return JSON.parse(t);}catch(e){return {ok:false,error:x.status===401?'login_required':(x.status>=500?'server_error':'permission_denied'),silent:isReport};}});})
+return x.text().then(function(t){try{return JSON.parse(t);}catch(e){return {ok:false,error:x.status===401?'login_required':(x.status>=500?'server_error':'permission_denied'),silent:true};}});})
 .then(function(j){
 if(!j){return;}
-if(!j.ok){if(isReport||j.silent){ignoreHandle();return;}if(j.error==='server_error'&&j.detail){toast('服务器内部错误：'+j.detail);done();return;}toast(errmsg(j));done();return;}
+if(!j.ok){
+if(j.silent){ignoreHandle();return;}
+if(j.error==='server_error'&&j.detail){toast('服务器内部错误：'+j.detail);done();return;}
+if(j.error==='csrf_invalid'){toast('页面令牌已过期，正在刷新');done();setTimeout(function(){location.reload();},700);return;}
+toast(errmsg(j));if(j.error==='login_required'||j.error==='permission_denied'){done();return;}
+done();if(!form.hasAttribute('data-json-stay'))nav(handleBack);return;}
 if(isHandle){toast('已处理：'+(j.label||'驳回'));}
 else if(String(form.action||'').indexOf('/api/reports')>=0){toast('举报已提交');}
 else if(form.hasAttribute('data-json-stay')){toast('已提交');}

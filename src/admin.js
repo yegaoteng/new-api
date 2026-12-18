@@ -186,7 +186,7 @@ async function logsPage(ctx) {
 }
 
 export async function adminPage(ctx) {
-  const g = requireAdmin(ctx);
+  const g = await requireAdmin(ctx);
   if (g) return g;
   const owner = isOwner(ctx);
   const csrf = await csrfToken(ctx);
@@ -208,7 +208,7 @@ function adminLayoutSections() {
 }
 
 export async function adminAction(ctx) {
-  const g = requireAdmin(ctx);
+  const g = await requireAdmin(ctx);
   if (g) return g;
   const b = await readBody(ctx);
   if (!(await checkCsrf(ctx, b._csrf))) return ctx.text('403', 403);

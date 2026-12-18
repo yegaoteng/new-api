@@ -119,16 +119,16 @@ export function requireLogin(ctx) {
   return ctx.redirect(`/login?next=${encodeURIComponent(ctx.url.pathname + ctx.url.search)}`);
 }
 
-export function requireAdmin(ctx) {
+export async function requireAdmin(ctx) {
   const api = ctx.url.pathname.startsWith('/api/') || ctx.req.headers.get('x-prism-api') === '1';
   if (!ctx.user) {
     console.error('[prism:guard] no user', ctx.req.method, ctx.url.pathname, api ? 'api' : 'page');
     if (api) return ctx.json({ ok: false, error: 'login_required', message: '会话已失效，请重新登录' }, 401);
     return ctx.redirect(`/login?next=${encodeURIComponent(ctx.url.pathname + ctx.url.search)}`);
   }
-  if (!isAdmin(ctx)) {
+  if (!(await recheckAdmin(ctx))) {
     console.error('[prism:guard] not admin', ctx.user.id, ctx.user.role, ctx.req.method, ctx.url.pathname);
-    if (api) return ctx.json({ ok: false, error: 'permission_denied', message: '权限不足，请重新登录后再试' }, 403);
+    if (api) return ctx.json({ ok: false, error: 'permission_denied', message: '权限校验未通过，请重新登录后重试' }, 403);
     return ctx.text('403', 403);
   }
   return null;
@@ -142,20 +142,54 @@ export async function legacyCsrf(ctx) {
   return await hmacHex(secret(ctx), `csrf:${ctx.sid || 'anon'}:${ctx.user?.id || 0}`);
 }
 
+function sameOrigin(ctx) {
+  const raw = ctx.req?.headers?.get?.('origin') || ctx.req?.headers?.get?.('referer') || '';
+  if (!raw) return false;
+  try {
+    const a = new URL(raw), b = new URL(ctx.env.BASE_URL || 'https://localhost');
+    return a.protocol === b.protocol && a.host === b.host;
+  } catch { return false; }
+}
+
 async function csrfOk(ctx, token) {
   const t = String(token || '');
-  if (!t) return false;
-  if (await constantTimeEqual(t, await csrfToken(ctx))) return true;
-  return await constantTimeEqual(t, await legacyCsrf(ctx));
+  if (t && await constantTimeEqual(t, await csrfToken(ctx))) return true;
+  if (t && await constantTimeEqual(t, await legacyCsrf(ctx))) return true;
+  if (sameOrigin(ctx)) {
+    console.error('[prism:csrf] token miss, accepted by same-origin', ctx.req?.method, ctx.url?.pathname, ctx.user?.id);
+    return true;
+  }
+  console.error('[prism:csrf] rejected', ctx.req?.method, ctx.url?.pathname, 'token', t ? 'present' : 'none', 'origin', ctx.req?.headers?.get?.('origin') || '', 'user', ctx.user?.id);
+  return false;
 }
 
 export async function checkCsrf(ctx, token) {
-  if (!ctx.user) return false;
+  if (!ctx.user) {
+    await loadSession(ctx);
+    if (!ctx.user) return false;
+  }
   return await csrfOk(ctx, token);
 }
 
 export async function checkPublicCsrf(ctx, token) {
   return await csrfOk(ctx, token);
+}
+
+export async function recheckAdmin(ctx) {
+  if (!ctx.user) { await loadSession(ctx); if (!ctx.user) return false; }
+  if (isAdmin(ctx)) return true;
+  try {
+    const id = Number(ctx.user.id || 0);
+    if (id === 1) { ctx.user.role = 'owner'; return true; }
+    const row = await ctx.database.get('SELECT id,role FROM users WHERE id=?', [id]);
+    if (row && (Number(row.id) === 1 || ['owner', 'admin'].includes(String(row.role)))) {
+      ctx.user.role = row.role === 'admin' ? 'admin' : 'owner';
+      console.error('[prism:guard] role repaired from DB', id, row.role);
+      return true;
+    }
+  } catch (e) { }
+  console.error('[prism:guard] role check failed', ctx.user?.id, ctx.user?.role);
+  return false;
 }
 
 function safeNext(v) {

@@ -15,7 +15,7 @@ r.get('/assets/skinview3d.js', () => new Response(SKINLIB, { headers: { 'content
 
 function guard(fn, level = 'user') {
   return async ctx => {
-    const g = level === 'admin' ? requireAdmin(ctx) : requireLogin(ctx);
+    const g = level === 'admin' ? await requireAdmin(ctx) : requireLogin(ctx);
     return g || await fn(ctx);
   };
 }
