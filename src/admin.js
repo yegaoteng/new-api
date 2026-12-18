@@ -33,7 +33,7 @@ export async function review(ctx, csrf) {
     ctx.database.all("SELECT s.* FROM skins s WHERE s.status='pending' ORDER BY s.created_at DESC LIMIT 100"),
   ]);
   const block = (title, kind, rows, label) => `<div class="panel" style="margin-bottom:18px">${sectionHead(`${title}（${rows.length}）`)}<div class="list">${rows.length ? rows.map(x => `<div class="item"><div class="body"><h3>${esc(x.title)}</h3><p>${esc(x.username || '')} · ${timeAgo(x.created_at)} · ${esc(cut(x.content || x.summary || x.description || '', 90))}</p></div><div class="row">${form(csrf, 'review-approve', 'review', `<input type="hidden" name="kind" value="${kind}"><input type="hidden" name="id" value="${x.id}">`, '通过')}${form(csrf, 'review-reject', 'review', `<input type="hidden" name="kind" value="${kind}"><input type="hidden" name="id" value="${x.id}">`, '拒绝', '确认拒绝？')}</div></div>`).join('') : empty('暂无待审内容')}</div></div>`;
-  return `<h1 style="margin-top:0">待审审核</h1><p class="muted small">管理员仅可审核内容，站长与管理员发布的内容自动通过，不进入此列表。</p>
+  return `<h1 style="margin-top:0">待审审核</h1>
 ${block('帖子', 'post', posts)}${block('模组', 'mod', mods)}${block('皮肤', 'skin', skins)}`;
 }
 
@@ -90,8 +90,8 @@ async function users(ctx, csrf) {
 ${titleForm}${push}`;
     return `<details class="fold userfold"><summary><span class="chip ${owner ? 'c' : ''}">#${x.id}</span><b>${esc(x.username)}</b><span class="tiny muted">${esc(x.email || '')}</span><span class="tiny muted" style="margin-left:auto">${timeAgo(x.last_login)}</span></summary><div class="foldbody">${info}${ops}</div></details>`;
   }).join('');
-  return `<h1 style="margin-top:0">用户管理</h1><p class="muted small">点击用户展开详细信息、IP、角色与头衔权限；站长固定为 ID 1，唯一且不可更改。站长的彩蛋头衔可在此取消勾选。</p>
-<div class="panel" style="margin-bottom:16px">${sectionHead('一键推送', '向全部用户推送站内邮件')}${form(csrf, 'notify-all', 'users', `<input name="title" value="站点通知" style="width:140px;padding:6px 9px;font-size:12.5px"><input name="body" placeholder="通知内容" style="min-width:220px;padding:6px 9px;font-size:12.5px">`, '全部推送')}</div>
+  return `<h1 style="margin-top:0">用户管理</h1>
+<div class="panel" style="margin-bottom:16px">${sectionHead('一键推送')}${form(csrf, 'notify-all', 'users', `<input name="title" value="站点通知" style="width:140px;padding:6px 9px;font-size:12.5px"><input name="body" placeholder="通知内容" style="min-width:220px;padding:6px 9px;font-size:12.5px">`, '全部推送')}</div>
 ${items || empty('暂无用户')}`;
 }
 
@@ -136,7 +136,7 @@ async function bucketsPage(ctx, csrf) {
 <input name="public_base_url" placeholder="公开直链域名（可选）" value="${esc(cur?.public_base_url || '')}"><select name="kind"><option value="both" ${cur?.kind === 'both' ? 'selected' : ''}>模组与皮肤</option><option value="mod" ${cur?.kind === 'mod' ? 'selected' : ''}>仅模组</option><option value="skin" ${cur?.kind === 'skin' ? 'selected' : ''}>仅皮肤</option></select>
 <select name="force_path_style"><option value="1" ${cur?.force_path_style !== 0 ? 'selected' : ''}>路径风格（推荐）</option><option value="0" ${cur?.force_path_style === 0 ? 'selected' : ''}>虚拟主机风格</option></select><select name="is_default"><option value="0" ${!cur?.is_default ? 'selected' : ''}>普通</option><option value="1" ${cur?.is_default ? 'selected' : ''}>默认桶</option></select>
 <button class="btn btn-primary" type="submit">保存配置</button></form></div>`;
-  return `<h1 style="margin-top:0">存储桶</h1><p class="muted small">密钥经 AES-GCM 加密后存放于 D1，支持多桶分别用于模组与皮肤。</p><div class="panel">${table(['ID', '名称', 'Endpoint', '类型', '直链', '状态', '操作'], body || '')}</div>${f}`;
+  return `<h1 style="margin-top:0">存储桶</h1><div class="panel">${table(['ID', '名称', 'Endpoint', '类型', '直链', '状态', '操作'], body || '')}</div>${f}`;
 }
 
 async function databasePage(ctx, csrf) {
@@ -157,7 +157,7 @@ async function databasePage(ctx, csrf) {
     ['D1 绑定', 'xfan-db · DB'],
   ];
   const rows = items.map(([k, v]) => `<div><div class="tiny muted">${esc(k)}</div><div>${esc(v)}</div></div>`).join('');
-  return `<h1 style="margin-top:0">数据库</h1><p class="muted small">D1 预留 5% 空间专供登录凭据；Neon 只存帖子、评论、模组、模组文件、皮肤、分类。后台操作日志保留 15 天。不配置 Neon 也能完整运行。</p>
+  return `<h1 style="margin-top:0">数据库</h1>
 <div class="panel"><div class="grid g2" style="gap:12px">${rows}</div></div>
 <div class="panel" style="margin-top:14px">${sectionHead('运行模式')}
 <div class="row" style="flex-wrap:wrap;gap:10px">
@@ -166,7 +166,7 @@ ${form(csrf, 'db-mode', 'database', '<input type="hidden" name="mode" value="d1"
 ${form(csrf, 'db-mode', 'database', '<input type="hidden" name="mode" value="neon">', '强制 Neon')}
 ${form(csrf, 'db-test', 'database', '', '测试 Neon 连接')}
 </div></div>
-<div class="panel" style="margin-top:14px"><div class="muted small">首次启用 Neon 请在 Neon SQL Editor 执行一次 <code>schema_neon.sql</code>（只建内容表），连接串写入 <code>NEON_DATABASE_URL</code> Secret 即刻生效。切换不迁移已有数据；凭据始终留在 D1，切换后无需重新登录。</div></div>`;
+`;
 }
 
 async function settingsPage(ctx, csrf) {

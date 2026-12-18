@@ -67,11 +67,11 @@ export async function appearancePage(ctx) {
   const cards = PALETTES.map(p => `<button class="palcard ${p.slug === cur ? 'on' : ''}" type="button" data-palette="${p.slug}" aria-pressed="${p.slug === cur}"><span class="palsw" style="background:${p.sw}"></span><b>${esc(p.name)}</b>${p.slug === cur ? '<span class="chip b">当前</span>' : ''}</button>`).join('');
   const tlist = titles.map(t => `<button class="tcard ${t.slug === active ? 'on' : ''}" type="button" data-title="${t.slug}" aria-pressed="${t.slug === active}">${titleHtml({ active_title: t.slug }, u.id)}${t.slug === active ? '<span class="chip b">使用中</span>' : ''}</button>`).join('');
   const body = `<form data-appearance-form><input type="hidden" name="_csrf" value="${esc(await csrfToken(ctx))}">
-<h1 style="margin-top:0">个性化</h1><p class="muted small">主题会应用到整个站点的背景光晕、粒子、按钮与强调色；头衔会显示在帖子、模组发布页与个人资料中。</p>
-${sectionHead('主题', '选中后点击底部「保存设置」才会生效')}<div class="palgrid">${cards}</div>
-${sectionHead('个性化头衔', '仅显示已解锁头衔，选中后点击底部「保存设置」才会生效')}<div class="tgrid">${tlist}</div>
+<h1 style="margin-top:0">个性化</h1>
+${sectionHead('主题')}<div class="palgrid">${cards}</div>
+${sectionHead('个性化头衔')}<div class="tgrid">${tlist}</div>
 <div class="savebar"><span class="tiny muted" data-save-state>未修改</span><button class="btn btn-primary" type="button" data-appearance-save>保存设置</button></div>
-<div class="hint" style="margin-top:20px">头衔权限由站长在后台用户管理中勾选授予。</div></form>`;
+</form>`;
   return await page(ctx, { title: '个性化', crumb: '个性化', activePath: '/appearance', body });
 }
 
@@ -170,7 +170,7 @@ export async function goPage(ctx) {
 export async function mailPage(ctx) {
   if (!ctx.user) return ctx.redirect('/login?next=/mail');
   const rows = await ctx.database.all('SELECT * FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 100', [ctx.user.id]);
-  const body = `<h1 style="margin-top:0">站内邮件</h1><p class="muted small">举报受理结果、欢迎消息与后台推送都会出现在这里。</p>
+  const body = `<h1 style="margin-top:0">站内邮件</h1>
 <div class="row" style="margin-bottom:14px"><button class="btn btn-sm" type="button" data-mail-read data-id="0">全部标为已读</button></div>
 <div class="list">${rows.length ? rows.map(n => `<div class="item mailitem ${n.read_at ? 'read' : ''}"><div class="body"><h3>${esc(n.title)}${n.read_at ? '' : '<span class="chip b">未读</span>'}</h3><p style="white-space:pre-wrap;white-space:normal;overflow:visible">${esc(n.body)}</p><div class="tiny muted" style="margin-top:6px">${timeAgo(n.created_at)}</div></div>${n.read_at ? '' : `<button class="btn btn-sm" type="button" data-mail-read data-id="${n.id}">已读</button>`}</div>`).join('') : empty('暂无邮件')}</div>`;
   return await page(ctx, { title: '站内邮件', crumb: '站内邮件', body });

@@ -146,3 +146,23 @@ Auth Login 与 LittleSkin 都是标准 OAuth2 授权码模式：`/auth/login/:pr
 - 访问域名与白名单统一为 `https://comm.ffurry.cc.cd`，旧域名不再保留在白名单中。`BASE_URL` 派生 OAuth 的 `redirect_uri`（`/auth/callback/authlogin`、`/auth/callback/littleskin`）、站点直链与跳转提示白名单，改域名只需更新 `wrangler.toml` 的 `BASE_URL`，并在两个 OAuth 应用后台登记新回调地址。
 - 已有 D1 库执行一次 `migrate4.sql` 更新 `settings.link_whitelist`（白名单按主机名存储，不带协议，例如 `comm.ffurry.cc.cd`）；全新库跑 `schema.sql` 即可。两个 OAuth 应用后台需登记：`https://comm.ffurry.cc.cd/auth/callback/authlogin` 与 `https://comm.ffurry.cc.cd/auth/callback/littleskin`。
 - 个性化页改为**单选 + 手动保存**：主题与头衔各自严格单选，点击只更新待保存状态（「待保存」标记），点「保存设置」才提交 `/api/appearance/save`，成功后同步 html 主题属性、粒子颜色、所有头衔徽章并重新渲染页面。修复了移动端 touch 后 `:hover` 残留导致看起来"选中两个"，以及主题属性与 localStorage 串色导致切换不生效的问题。
+
+
+## 界面精简与交互增强
+
+- 皮肤 3D：skinview3d 同源 bundle 优先加载，canvas 挂载成功后隐藏底层 LittleSkin 3D 渲染图（`.has3d`），避免透明 canvas 与静态图叠加。可拖动旋转、自动旋转、行走动画，模仿 LittleSkin 皮肤库。
+- 模组详情把原来的「客户端/服务端」合并筛选**拆成「客户端」「服务器」两个独立选择**（`data-dl-side`），互斥单选、再点一次取消回到全部。选「客户端」显示支持客户端的文件（`client` + `both`），选「服务器」显示支持服务端的文件（`server` + `both`）；版本、加载器仍为下拉。
+- 主题色卡片统一宽度与 `box-sizing`，色块与卡片对齐，修复左右边缘不对称。
+- 顶栏通知气泡移到 body 级并改 `fixed`，手机端左右 10px 全宽、最大高度 72vh，不再被 topbar 裁切。
+- toast 移到屏幕正中，渐显/渐隐动画，底部读条用 `scaleX(1)→0` 从两端向中间缩短。
+- 所有 `<details>` 展开共用 `folddown .34s cubic-bezier(.16,.9,.28,1)` 先快后慢动画。
+- 发帖页去掉视频/音频/图片文件上传，改为「插入」栏：图片、视频、音频、代码一键插入正文。视频用 `<video src="直链" 属性>`、音频用 `<audio src="直链" 属性>`，渲染层白名单透传 loop/autoplay/muted/playsinline/preload 等 HTML 属性并自动补齐兼容属性，不弹任何提示。代码用三反引号包裹。
+- 正文图片/视频可点击放大进入全屏 lightbox，支持双指缩放、单指拖动、双击缩放、Esc/点遮罩关闭。
+- 首页与个人中心摘要把媒体显示为 `[图片]` / `[视频]` / `[音频]` / `[代码]` / `[链接]`。
+- 个人中心去掉发布类快捷按钮，新增「修改个人资料」：用户名（仅本地账号可改）、当前密码+新密码+确认密码、新邮箱+邮箱验证码。OAuth 快捷登录账号不允许改用户名/密码。
+- 新增 `/forgot` 忘记密码（账号 + 验证码 + 新密码 + 确认密码）；验证码用途扩展 register / login / reset / email，全部走统一 60 秒服务端冷却。
+- 登录页两个快捷按钮各占整行并带渐变色；注册页与登录页去掉常识说明、验证码发送后的文字提示，仅保留按钮倒计时。
+- 帖子举报内置理由（侮辱他人、侵权、垃圾广告、恶意引战、色情低俗、诈骗或虚假信息、其他），选「其他」才展开自填框；举报栏移到「帖子信息」上方。
+- OAuth 登录写入 `last_ip`，后台「最近 IP」正常显示。
+- 论坛板块「作品展示」改名「闲聊」；已有库执行一次 `migrate5.sql`。
+- 后台与各页面删除常识性说明文案；跳转提示页的隐私警告保留。

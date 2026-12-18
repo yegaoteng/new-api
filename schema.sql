@@ -154,7 +154,7 @@ CREATE INDEX IF NOT EXISTS idx_logs_created ON audit_logs(created_at);
 INSERT OR IGNORE INTO categories(kind, slug, name, description, sort) VALUES
 ('forum','general','综合讨论','随便聊聊，分享你的 MC 日常',1),
 ('forum','help','求助问答','遇到问题就来这里',2),
-('forum','showcase','作品展示','建筑、地图、整合包展示',3),
+('forum','showcase','闲聊','日常闲聊、水帖',3),
 ('forum','server','服务器推广','发布你的服务器',4),
 ('mod','technology','科技','机器、自动化与能源',1),
 ('mod','magic','魔法','神秘学与法术',2),

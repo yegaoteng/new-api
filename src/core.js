@@ -55,10 +55,41 @@ function safeMediaUrl(u) {
 function mediaTag(url, alt = '') {
   const u = safeMediaUrl(url);
   if (!u) return '';
-  if (VIDEO_EXT.test(u)) return `<video class="mdvideo" controls preload="metadata" playsinline src="${u}"></video>`;
+  if (VIDEO_EXT.test(u)) return `<video class="mdvideo" data-zoom controls preload="metadata" playsinline src="${u}"></video>`;
   if (AUDIO_EXT.test(u)) return `<audio class="mdaudio" controls preload="none" src="${u}"></audio>`;
-  if (IMAGE_EXT.test(u) || alt) return `<img class="mdimg" loading="lazy" src="${u}" alt="${alt}">`;
+  if (IMAGE_EXT.test(u) || alt) return `<img class="mdimg" data-zoom loading="lazy" src="${u}" alt="${alt}">`;
   return '';
+}
+
+const MEDIA_ATTRS = new Set(['src', 'controls', 'loop', 'autoplay', 'muted', 'playsinline', 'poster', 'preload', 'width', 'height', 'crossorigin', 'controlslist', 'disablepictureinpicture', 'class', 'title']);
+const BOOL_ATTRS = new Set(['controls', 'loop', 'autoplay', 'muted', 'playsinline', 'disablepictureinpicture']);
+const ATTR_RE = /([a-zA-Z][\w:-]*)(?:\s*=\s*(?:&quot;([\s\S]*?)&quot;|&#39;([\s\S]*?)&#39;|([^\s&]+)))?/g;
+
+function unesc(v) {
+  return String(v || '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+}
+
+export function mediaHtmlTag(tag, attrsRaw) {
+  const t = tag === 'video' || tag === 'audio' ? tag : '';
+  if (!t) return '';
+  const out = [], seen = new Set();
+  let src = '';
+  for (const m of String(attrsRaw || '').matchAll(ATTR_RE)) {
+    const k = m[1].toLowerCase();
+    if (!MEDIA_ATTRS.has(k) || seen.has(k)) continue;
+    seen.add(k);
+    const raw = m[2] ?? m[3] ?? m[4] ?? '';
+    const v = unesc(raw);
+    if (k === 'src') { src = safeMediaUrl(v); continue; }
+    if (BOOL_ATTRS.has(k)) { out.push(k); continue; }
+    if (/^(javascript:|data:|vbscript:)/i.test(v) || /[<>]/.test(v)) continue;
+    out.push(`${k}="${esc(v.slice(0, 300))}"`);
+  }
+  if (!src) return '';
+  if (!seen.has('controls')) out.unshift('controls');
+  if (t === 'video' && !seen.has('playsinline')) out.push('playsinline');
+  if (t === 'audio' && !seen.has('preload')) out.push('preload="none"');
+  return `<${t} class="md${t}" data-zoom src="${esc(src)}" ${out.join(' ')}></${t}>`;
 }
 
 export function md(src) {
@@ -67,6 +98,12 @@ export function md(src) {
   let t = e.replace(/```([\s\S]*?)```/g, (_, c) => {
     codes.push(c.replace(/^\n|\n$/g, ''));
     return `\n@@CODE${codes.length - 1}@@\n`;
+  });
+  t = t.replace(/&lt;(video|audio)\b([\s\S]*?)&gt;(?:[\s\S]*?&lt;\/\1&gt;)?/gi, (m, tag, attrs) => {
+    const h = mediaHtmlTag(String(tag).toLowerCase(), attrs);
+    if (!h) return m;
+    media.push(h);
+    return `\n@@MEDIA${media.length - 1}@@\n`;
   });
   t = t.replace(/!\[([^\]]*)\]\(([^\s)]+)\)/g, (_, alt, url) => {
     const tag = mediaTag(url, alt);

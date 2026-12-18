@@ -88,13 +88,14 @@ export async function requestCode(ctx) {
   const b = await readBody(ctx);
   const g = await gate(ctx, b);
   if (g) return g;
-  const purpose = b.purpose === 'register' ? 'register' : 'login';
+  const purpose = ['register', 'login', 'reset', 'email'].includes(b.purpose) ? b.purpose : 'login';
   const account = String(b.account || '').trim().slice(0, 120);
   if (!account) return fail(ctx, 'missing_account');
   let email;
-  if (purpose === 'register') {
+  if (purpose === 'register' || purpose === 'email') {
+    if (purpose === 'email' && !ctx.user) return fail(ctx, 'login_required', 401);
     if (!EMAIL_RE.test(account)) return fail(ctx, 'invalid_email');
-    const ex = await ctx.database.get("SELECT id FROM users WHERE provider='local' AND email=?", [account]);
+    const ex = await ctx.database.get('SELECT id FROM users WHERE email=? AND id<>?', [account, ctx.user?.id || 0]);
     if (ex) return fail(ctx, 'email_taken');
     email = account;
   } else {
@@ -177,30 +178,89 @@ export async function login(ctx) {
   return ctx.json({ ok: true, url: next.startsWith('/') && !next.startsWith('//') ? next : '/' });
 }
 
+export async function updateProfile(ctx) {
+  const b = await readBody(ctx);
+  const g = await gate(ctx, b);
+  if (g) return g;
+  if (!ctx.user) return fail(ctx, 'login_required', 401);
+  const u = await ctx.database.get('SELECT * FROM users WHERE id=?', [ctx.user.id]);
+  if (!u) return fail(ctx, 'account_not_found', 404);
+  const sets = [], vals = [];
+  const username = String(b.username || '').trim();
+  if (username && username !== u.username) {
+    if (u.provider !== 'local') return fail(ctx, 'username_locked', 403);
+    if (!NAME_RE.test(username)) return fail(ctx, 'invalid_username');
+    const dup = await ctx.database.get('SELECT id FROM users WHERE username=? AND id<>?', [username, u.id]);
+    if (dup) return fail(ctx, 'account_exists', 409);
+    sets.push('username=?'); vals.push(username);
+    ctx.user.username = username;
+  }
+  const cur = String(b.current_password || ''), pw = String(b.password || ''), cf = String(b.confirm || '');
+  if (cur || pw || cf) {
+    if (u.provider !== 'local') return fail(ctx, 'password_locked', 403);
+    if (!(await verifyPassword(cur, u.password_hash))) return fail(ctx, 'bad_password', 401);
+    if (pw.length < 8 || pw.length > 128) return fail(ctx, 'weak_password');
+    if (pw !== cf) return fail(ctx, 'password_mismatch');
+    sets.push('password_hash=?'); vals.push(await hashPassword(pw));
+  }
+  const email = String(b.email || '').trim().toLowerCase();
+  if (email && email !== String(u.email || '').toLowerCase()) {
+    if (!EMAIL_RE.test(email)) return fail(ctx, 'invalid_email');
+    const dup = await ctx.database.get('SELECT id FROM users WHERE email=? AND id<>?', [email, u.id]);
+    if (dup) return fail(ctx, 'email_taken', 409);
+    if (!(await consumeCode(ctx, email, 'email', b.code))) return fail(ctx, 'invalid_code');
+    sets.push('email=?'); vals.push(email);
+    if (u.provider === 'local') { sets.push('auth_id=?'); vals.push(email); }
+    ctx.user.email = email;
+  }
+  if (sets.length) {
+    vals.push(u.id);
+    await ctx.database.run(`UPDATE users SET ${sets.join(',')} WHERE id=?`, vals);
+    await audit(ctx, 'profile:update', sets.join(','));
+  }
+  return ctx.json({ ok: true });
+}
+
+export async function resetPassword(ctx) {
+  const b = await readBody(ctx);
+  const g = await gate(ctx, b);
+  if (g) return g;
+  const u = await findLocal(ctx, String(b.account || '').trim());
+  if (!u) return fail(ctx, 'account_not_found', 404);
+  const pw = String(b.password || '');
+  if (pw.length < 8 || pw.length > 128) return fail(ctx, 'weak_password');
+  if (pw !== String(b.confirm || '')) return fail(ctx, 'password_mismatch');
+  if (!(await consumeCode(ctx, u.email, 'reset', b.code))) return fail(ctx, 'invalid_code');
+  await ctx.database.run('UPDATE users SET password_hash=? WHERE id=?', [await hashPassword(pw), u.id]);
+  await ctx.database.run('DELETE FROM sessions WHERE user_id=?', [u.id]);
+  await audit(ctx, 'password:reset');
+  return ctx.json({ ok: true, url: '/login' });
+}
+
 export function authForms(ctx, mode = 'login') {
   const next = esc(ctx.query.get('next') || '/');
   const csrf = '';
   if (mode === 'register') {
     return `<div class="authbox"><div class="tabs authtabs"><a href="/login" class="">登录</a><a href="/register" class="on">注册</a></div>
 <form class="panel authform" action="/api/auth/register" data-json-form>
-${fld('用户名', 'username', 'text', '2-24 位中英文、数字或下划线')}
-${fld('邮箱', 'email', 'email', '用于接收验证码')}
-<div class="field"><label>邮箱验证码</label><div class="row" style="gap:8px;flex-wrap:nowrap"><input name="code" required inputmode="numeric" maxlength="6" placeholder="6 位验证码" style="flex:1;min-width:0"><button class="btn btn-sm" type="button" data-send-code="register">获取验证码</button></div><div class="hint" data-code-status>发送后 60 秒可重发</div></div>
-${fld('密码', 'password', 'password', '至少 8 位')}
-${fld('确认密码', 'confirm', 'password', '再次输入密码')}
+${fld('用户名', 'username', 'text')}
+${fld('邮箱', 'email', 'email')}
+<div class="field"><label>邮箱验证码</label><div class="row" style="gap:8px;flex-wrap:nowrap"><input name="code" required inputmode="numeric" maxlength="6" placeholder="验证码" style="flex:1;min-width:0"><button class="btn btn-sm" type="button" data-send-code="register">获取验证码</button></div></div>
+${fld('密码', 'password', 'password')}
+${fld('确认密码', 'confirm', 'password')}
 <button class="btn btn-primary" type="submit" style="width:100%;margin-top:6px">注册</button></form></div>`;
   }
   return `<div class="authbox"><div class="tabs authtabs"><a href="/login" class="on">登录</a><a href="/register" class="">注册</a></div>
 <form class="panel authform" action="/api/auth/login" data-json-form><input type="hidden" name="next" value="${next}">
-${fld('用户名或邮箱', 'account', 'text', '输入用户名或注册邮箱')}
+${fld('用户名或邮箱', 'account', 'text')}
 <div class="field"><label>登录方式</label><div class="row authtabs2"><button class="btn btn-sm btn-primary on" type="button" data-login-mode="password">密码登录</button><button class="btn btn-sm" type="button" data-login-mode="code">验证码登录</button></div></div>
-<div data-pw-field>${fld('密码', 'password', 'password', '账号密码')}</div>
-<div data-code-field hidden><label>邮箱验证码</label><div class="row" style="gap:8px;flex-wrap:nowrap"><input name="code" inputmode="numeric" maxlength="6" placeholder="6 位验证码" style="flex:1;min-width:0"><button class="btn btn-sm" type="button" data-send-code="login">获取验证码</button></div><div class="hint" data-code-status>发送后 60 秒可重发</div></div>
+<div data-pw-field>${fld('密码', 'password', 'password')}</div>
+<div data-code-field hidden><label>邮箱验证码</label><div class="row" style="gap:8px;flex-wrap:nowrap"><input name="code" inputmode="numeric" maxlength="6" placeholder="验证码" style="flex:1;min-width:0"><button class="btn btn-sm" type="button" data-send-code="login">获取验证码</button></div></div>
 <input type="hidden" name="mode" value="password">
 <button class="btn btn-primary" type="submit" style="width:100%;margin-top:6px">登录</button></form></div>`;
 }
 
-function fld(label, name, type, placeholder) {
+function fld(label, name, type, placeholder = '') {
   return `<div class="field"><label>${esc(label)}</label><input type="${type}" name="${name}" ${name === 'password' || name === 'confirm' || name === 'code' ? '' : 'required'} placeholder="${esc(placeholder)}" autocomplete="${type === 'password' ? 'new-password' : type === 'email' ? 'email' : 'username'}"></div>`;
 }
 

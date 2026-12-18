@@ -23,6 +23,7 @@ function guard(fn, level = 'user') {
 r.get('/', pages.home);
 r.get('/login', pages.loginPage);
 r.get('/register', pages.registerPage);
+r.get('/forgot', pages.forgotPage);
 r.get('/go', appearance.goPage);
 r.get('/mail', guard(appearance.mailPage));
 r.get('/appearance', guard(appearance.appearancePage));
@@ -65,6 +66,8 @@ r.post('/api/forum/comments', api.createComment);
 r.post('/api/auth/code', auth.requestCode);
 r.post('/api/auth/register', auth.register);
 r.post('/api/auth/login', auth.login);
+r.post('/api/auth/reset', auth.resetPassword);
+r.post('/api/me/profile', auth.updateProfile);
 r.post('/api/mail/read', auth.readMail);
 r.post('/api/appearance/save', appearance.saveAppearance);
 r.post('/api/appearance/palette', appearance.setPalette);

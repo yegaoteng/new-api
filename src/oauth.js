@@ -192,6 +192,8 @@ export async function finishLogin(ctx, provider, code, state, fallback = '/') {
   const me = await fetchProfile(ctx.env, provider, tok.access_token);
   if (!me) throw new Error('profile_failed');
   const uid = await upsertUser(ctx, provider, me);
+  const ip = ctx.req.headers.get('cf-connecting-ip') || String(ctx.req.headers.get('x-forwarded-for') || '').split(',')[0].trim();
+  if (ip) await ctx.database.run('UPDATE users SET last_ip=? WHERE id=?', [ip.slice(0, 64), uid]);
   await createSession(ctx, uid);
   await audit(ctx, `login:${provider}`, me.username);
   return safeNext(row.redirect_to || fallback);

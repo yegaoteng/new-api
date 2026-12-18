@@ -159,14 +159,14 @@ export async function reportsView(ctx, csrf) {
   const rows = await ctx.database.all('SELECT * FROM reports ORDER BY CASE WHEN status=\'pending\' THEN 0 ELSE 1 END, id DESC LIMIT 200');
   const pending = rows.filter(r => r.status === 'pending').length;
   return `<h1 style="margin-top:0">举报处理 <span class="chip w">${pending} 待处理</span></h1>
-<p class="muted small">处理按钮对全部管理可见；任一管理（含站长）处理后，其他管理看到已处理并折叠成灰色一行。</p>
+
 <div class="list">${rows.length ? rows.map(r => reportCard(r, csrf, r.handler_id === ctx.user.id)).join('') : empty('暂无举报')}</div>`;
 }
 
 export async function manageUsers(ctx) {
   const rows = await ctx.database.all('SELECT id,username,email,last_ip,role,status,created_at,last_login FROM users ORDER BY id DESC LIMIT 200');
   const body = rows.map(x => `<details class="fold userfold"><summary><span class="chip ${x.id === 1 ? 'c' : ''}">#${x.id}</span><b>${esc(x.username)}</b><span class="tiny muted">${esc(x.email || '')}</span></summary><div class="foldbody"><div class="grid g2" style="gap:8px"><div><div class="tiny muted">用户名</div><div>${esc(x.username)}</div></div><div><div class="tiny muted">邮箱</div><div>${esc(x.email || '—')}</div></div><div><div class="tiny muted">IP</div><div class="mono">${esc(x.last_ip || '—')}</div></div><div><div class="tiny muted">角色</div><div>${x.id === 1 ? '站长' : x.role === 'admin' ? '管理员' : '成员'}</div></div></div></div></details>`).join('');
-  return `<h1 style="margin-top:0">用户查看</h1><p class="muted small">仅可查看 IP、用户名、邮箱，不能封禁或删除用户。</p>${body || empty('暂无用户')}`;
+  return `<h1 style="margin-top:0">用户查看</h1>${body || empty('暂无用户')}`;
 }
 
 const MANAGE_SECTIONS = [['review', '待审审核'], ['reports', '举报处理'], ['users', '用户查看']];
