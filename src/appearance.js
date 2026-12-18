@@ -1,5 +1,5 @@
 import { readBody, esc, nowSec, timeAgo } from './core.js';
-import { checkPublicCsrf } from './oauth.js';
+import { checkPublicCsrf, csrfToken } from './oauth.js';
 import { isOwner } from './oauth.js';
 import { audit, writeSetting } from './db.js';
 import { layout, badge, empty, sectionHead } from './ui.js';
@@ -64,18 +64,35 @@ export async function appearancePage(ctx) {
   const cur = paletteOf(u.palette);
   const titles = await unlockedTitles(ctx, u.id, u.role, Number(u.id) === 1);
   const active = titleOf(u);
-  const cards = PALETTES.map(p => `<button class="palcard ${p.slug === cur ? 'on' : ''}" type="button" data-palette="${p.slug}"><span class="palsw" style="background:${p.sw}"></span><b>${esc(p.name)}</b>${p.slug === cur ? '<span class="chip b">当前</span>' : ''}</button>`).join('');
-  const tlist = titles.map(t => `<button class="tcard ${t.slug === active ? 'on' : ''}" type="button" data-title="${t.slug}">${titleHtml({ active_title: t.slug }, u.id)}${t.slug === active ? '<span class="chip b">使用中</span>' : ''}</button>`).join('');
-  const body = `<h1 style="margin-top:0">个性化</h1><p class="muted small">主题会应用到整个站点的背景光晕、粒子、按钮与强调色；头衔会显示在帖子、模组发布页与个人资料中。</p>
-${sectionHead('主题', '默认当前主题为墨蓝，切换后立即生效')}<div class="palgrid">${cards}</div>
-${sectionHead('个性化头衔', '仅显示已解锁头衔，切换后立即生效')}<div class="tgrid">${tlist}</div>
-<div class="hint" style="margin-top:20px">头衔权限由站长在后台用户管理中勾选授予。</div>`;
+  const cards = PALETTES.map(p => `<button class="palcard ${p.slug === cur ? 'on' : ''}" type="button" data-palette="${p.slug}" aria-pressed="${p.slug === cur}"><span class="palsw" style="background:${p.sw}"></span><b>${esc(p.name)}</b>${p.slug === cur ? '<span class="chip b">当前</span>' : ''}</button>`).join('');
+  const tlist = titles.map(t => `<button class="tcard ${t.slug === active ? 'on' : ''}" type="button" data-title="${t.slug}" aria-pressed="${t.slug === active}">${titleHtml({ active_title: t.slug }, u.id)}${t.slug === active ? '<span class="chip b">使用中</span>' : ''}</button>`).join('');
+  const body = `<form data-appearance-form><input type="hidden" name="_csrf" value="${esc(await csrfToken(ctx))}">
+<h1 style="margin-top:0">个性化</h1><p class="muted small">主题会应用到整个站点的背景光晕、粒子、按钮与强调色；头衔会显示在帖子、模组发布页与个人资料中。</p>
+${sectionHead('主题', '选中后点击底部「保存设置」才会生效')}<div class="palgrid">${cards}</div>
+${sectionHead('个性化头衔', '仅显示已解锁头衔，选中后点击底部「保存设置」才会生效')}<div class="tgrid">${tlist}</div>
+<div class="savebar"><span class="tiny muted" data-save-state>未修改</span><button class="btn btn-primary" type="button" data-appearance-save>保存设置</button></div>
+<div class="hint" style="margin-top:20px">头衔权限由站长在后台用户管理中勾选授予。</div></form>`;
   return await page(ctx, { title: '个性化', crumb: '个性化', activePath: '/appearance', body });
 }
 
 async function gate(ctx, body) {
   if (!ctx.user) return ctx.json({ ok: false, error: 'login_required' }, 401);
   return await checkPublicCsrf(ctx, body?._csrf || ctx.req.headers.get('x-csrf-token')) ? null : ctx.json({ ok: false, error: 'csrf_invalid' }, 403);
+}
+
+export async function saveAppearance(ctx) {
+  const b = await readBody(ctx);
+  const g = await gate(ctx, b);
+  if (g) return g;
+  const palette = paletteOf(b.palette);
+  const list = await unlockedTitles(ctx, ctx.user.id, ctx.user.role, Number(ctx.user.id) === 1);
+  const title = String(b.title || '');
+  if (!list.some(t => t.slug === title)) return ctx.json({ ok: false, error: 'title_locked' }, 403);
+  await ctx.database.run('UPDATE users SET palette=?, active_title=? WHERE id=?', [palette, title, ctx.user.id]);
+  ctx.user.palette = palette;
+  ctx.user.active_title = title;
+  await audit(ctx, 'appearance:save', `${palette}/${title}`);
+  return ctx.json({ ok: true, palette, title, name: TITLES[title].name, badge: titleHtml({ active_title: title }, ctx.user.id) });
 }
 
 export async function setPalette(ctx) {

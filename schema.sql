@@ -181,7 +181,7 @@ INSERT OR IGNORE INTO settings(key, value) VALUES
 ('featured_mod_ids','[]'),
 ('default_bucket_mod','0'),
 ('default_bucket_skin','0'),
-('link_whitelist','comm.xfan.ccwu.cc,littleskin.cn,modrinth.com,curseforge.com'),
+('link_whitelist','comm.ffurry.cc.cd,littleskin.cn,modrinth.com,curseforge.com'),
 ('welcome_notices','欢迎加入 xfan mc，发帖、发布模组与皮肤，从这里开始探索。');
 
 CREATE TABLE IF NOT EXISTS email_codes (

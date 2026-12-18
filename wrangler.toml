@@ -3,7 +3,7 @@ main = "src/index.js"
 compatibility_date = "2026-12-01"
 
 [vars]
-BASE_URL = "https://comm.xfan.ccwu.cc"
+BASE_URL = "https://comm.ffurry.cc.cd"
 AUTH_ORIGIN = "https://auth.ffurry.cc.cd"
 AUTH_CLIENT_ID = "al_284832b3e87fc087c388"
 AUTH_SCOPE = "profile email user"

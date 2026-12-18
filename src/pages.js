@@ -126,7 +126,7 @@ ${groupNav(base, group, nGroups)}`;
 export async function loginPage(ctx) {
   const err = loginErrorText(ctx.query.get('error'));
   const next = encodeURIComponent(ctx.query.get('next') || '/');
-  const body = `<div class="panel" style="max-width:520px;margin:20px auto"><h2 style="margin-top:0">登录</h2><p class="muted small">一个账号通行所有项目，登录后即可发帖、发布模组与皮肤。</p>${err ? `<div class="notice">${err}</div>` : ''}${authForms(ctx, 'login')}<div class="row" style="margin-top:18px"><a class="btn btn-sm" data-no-spa href="/auth/login/authlogin?next=${next}">Auth Login</a><a class="btn btn-sm" data-no-spa href="/auth/login/littleskin?next=${next}">LittleSkin</a></div></div>`;
+  const body = `<div class="panel" style="max-width:520px;margin:20px auto"><h2 style="margin-top:0">登录</h2>${err ? `<div class="notice">${err}</div>` : ''}${authForms(ctx, 'login')}<div style="margin-top:18px"><a class="btn oauthbtn" data-no-spa href="/auth/login/authlogin?next=${next}">Auth Login</a><a class="btn oauthbtn" data-no-spa href="/auth/login/littleskin?next=${next}">LittleSkin</a></div></div>`;
   return await page(ctx, { title: '登录', crumb: '登录', body });
 }
 

@@ -66,6 +66,7 @@ r.post('/api/auth/code', auth.requestCode);
 r.post('/api/auth/register', auth.register);
 r.post('/api/auth/login', auth.login);
 r.post('/api/mail/read', auth.readMail);
+r.post('/api/appearance/save', appearance.saveAppearance);
 r.post('/api/appearance/palette', appearance.setPalette);
 r.post('/api/appearance/title', appearance.setTitle);
 r.post('/api/appearance/egg', appearance.unlockEgg);

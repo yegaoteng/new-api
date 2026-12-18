@@ -40,5 +40,5 @@ INSERT OR IGNORE INTO titles(slug, name, sort) VALUES
 ('member','普通用户',0), ('explorer','社区探索者',1), ('admin','管理员',2), ('owner','站长',3);
 
 INSERT OR IGNORE INTO settings(key, value) VALUES
-('link_whitelist','comm.xfan.ccwu.cc,littleskin.cn,modrinth.com,curseforge.com'),
+('link_whitelist','comm.ffurry.cc.cd,littleskin.cn,modrinth.com,curseforge.com'),
 ('welcome_notices','欢迎加入 xfan mc，发帖、发布模组与皮肤，从这里开始探索。');

@@ -169,13 +169,18 @@ input[type=file]::file-selector-button:hover{transform:translateY(-1px);border-c
 @media(prefers-reduced-motion:reduce){.utitle:after,.utitle.t-owner,.utitle.t-admin{animation:none}}
 .palgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:13px;margin-bottom:22px}
 .palcard{display:flex;flex-direction:column;align-items:flex-start;gap:6px;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:14px;color:var(--text);cursor:pointer;transition:.18s}
-.palcard:hover,.palcard.on{border-color:var(--brand);transform:translateY(-2px)}.palcard.on{box-shadow:0 8px 24px var(--brand-soft)}
+.palcard.on{border-color:var(--brand);transform:translateY(-2px);box-shadow:0 8px 24px var(--brand-soft)}
 .palsw{display:block;width:100%;height:34px;border-radius:10px;margin-bottom:4px}
 .tgrid{display:flex;flex-wrap:wrap;gap:11px;margin-bottom:18px}
 .tcard{display:flex;align-items:center;gap:9px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:10px 14px;color:var(--text);cursor:pointer;transition:.18s}
-.tcard:hover,.tcard.on{border-color:var(--brand)}.tcard.on{box-shadow:0 6px 18px var(--brand-soft)}
+@media(hover:hover){.tcard:not(.on):hover,.palcard:not(.on):hover{border-color:var(--line)}}
+.tcard.on{border-color:var(--brand);box-shadow:0 6px 18px var(--brand-soft)}
+.palcard.on,button[aria-pressed=true].palcard{border-color:var(--brand);box-shadow:0 6px 18px var(--brand-soft)}
+button[aria-pressed=true].tcard{border-color:var(--brand)}
+.savebar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:20px;padding:12px 14px;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface)}
 .authbox{max-width:520px;margin:20px auto}.authform{margin-top:12px}.authform .field{margin-bottom:12px}
 .authtabs{margin-bottom:0}.authtabs a{flex:1;text-align:center}.authtabs2{gap:8px;flex-wrap:nowrap}
+.oauthbtn{display:block;width:100%;text-align:center;margin-top:10px;padding:11px 16px;font-size:14px}
 .mailitem.read{opacity:.66}.mailitem .body p{white-space:normal;overflow:visible}
 .mailicon{position:relative}.mailicon svg{display:block;width:19px;height:19px}
 .mailicon .dot{position:absolute;right:-3px;top:-3px;width:8px;height:8px;border-radius:50%;background:#fb7185;box-shadow:0 0 8px rgba(251,113,133,.8)}
@@ -209,7 +214,7 @@ const HEAD_INIT = `
 (function(){var r=document.documentElement;
 var t=localStorage.getItem('prism-theme');if(t)r.setAttribute('data-theme',t);
 var d=localStorage.getItem('prism-drawer');if(innerWidth<=1100)r.setAttribute('data-drawer','closed');else if(d)r.setAttribute('data-drawer',d);
-var p=localStorage.getItem('prism-palette');if(p&&!r.hasAttribute('data-palette'))r.setAttribute('data-palette',p);})();`;
+})();`;
 
 const JS = `
 (function(){
@@ -490,14 +495,23 @@ var mo=ev.target.closest('[data-mail-open]');
 if(mo){ev.stopPropagation();var id=Number(mo.getAttribute('data-id')||0);closeMail();apiPost('/api/mail/read',{id:id}).then(function(){nav('/mail');});return;}
 var ma=ev.target.closest('[data-mail-all]');
 if(ma){ev.stopPropagation();closeMail();nav('/mail');return;}
-var pc=ev.target.closest('[data-palette]');
-if(pc){var v=pc.getAttribute('data-palette');r.setAttribute('data-palette',v);localStorage.setItem('prism-palette',v);if(window.prismParticle)prismParticle();
-d.querySelectorAll('.palcard').forEach(function(e){e.classList.toggle('on',e.getAttribute('data-palette')===v);var c=e.querySelector('.chip');if(c)c.remove();if(e.getAttribute('data-palette')===v){var q=d.createElement('span');q.className='chip b';q.textContent='当前';e.appendChild(q);}});
-apiPost('/api/appearance/palette',{palette:v}).then(function(j){if(!j.ok&&j.error!=='login_required')toast(j.error||'同步失败');});toast('主题已切换');return;}
-var tc=ev.target.closest('[data-title]');
-if(tc){var tv=tc.getAttribute('data-title');apiPost('/api/appearance/title',{title:tv}).then(function(j){if(!j.ok){toast(j.error||'切换失败');return;}
-d.querySelectorAll('.tcard').forEach(function(e){e.classList.toggle('on',e.getAttribute('data-title')===tv);var c=e.querySelector('.chip');if(c)c.remove();if(e.getAttribute('data-title')===tv){var q=d.createElement('span');q.className='chip b';q.textContent='使用中';e.appendChild(q);}});
-d.querySelectorAll('.utitle').forEach(function(e){e.className='utitle t-'+tv;Array.prototype.slice.call(e.childNodes).forEach(function(n){if(n.nodeType===3)e.removeChild(n);});e.appendChild(d.createTextNode(j.name));});toast('头衔已切换：'+j.name);if(location.pathname==='/appearance')nav('/appearance');});return;}
+function pick(sel,el,label){
+d.querySelectorAll(sel).forEach(function(e){var on=e===el;e.classList.toggle('on',on);e.setAttribute('aria-pressed',on?'true':'false');var c=e.querySelector('.chip');if(c)c.remove();if(on){var q=d.createElement('span');q.className='chip b';q.textContent=label;e.appendChild(q);}});
+var st=d.querySelector('[data-save-state]');if(st)st.textContent='有未保存的修改';
+}
+var pc=ev.target.closest('button[data-palette]');
+if(pc){pick('.palcard',pc,'待保存');return;}
+var tc=ev.target.closest('button[data-title]');
+if(tc){pick('.tcard',tc,'待保存');return;}
+var sv=ev.target.closest('[data-appearance-save]');
+if(sv){var p=d.querySelector('.palcard.on'),t=d.querySelector('.tcard.on');
+if(!p||!t){toast('请先选择主题和头衔');return;}
+sv.disabled=true;apiPost('/api/appearance/save',{palette:p.getAttribute('data-palette'),title:t.getAttribute('data-title')}).then(function(j){
+sv.disabled=false;if(!j.ok){toast(j.error==='title_locked'?'头衔未解锁':(j.error||'保存失败'));return;}
+r.setAttribute('data-palette',j.palette);localStorage.setItem('prism-palette',j.palette);if(window.prismParticle)prismParticle();
+var tmp=d.createElement('div');tmp.innerHTML=j.badge||'';var nb=tmp.firstElementChild;
+if(nb)d.querySelectorAll('.utitle').forEach(function(e){e.className=nb.className;e.innerHTML=nb.innerHTML;});
+toast('已保存：'+j.name);nav('/appearance');}).catch(function(){sv.disabled=false;toast('保存失败');});return;}
 var lm=ev.target.closest('[data-login-mode]');
 if(lm){var m=lm.getAttribute('data-login-mode'),f=lm.closest('form');if(!f)return;
 f.querySelectorAll('[data-login-mode]').forEach(function(b){b.classList.toggle('btn-primary',b===lm);b.classList.toggle('on',b===lm);});
@@ -592,8 +606,8 @@ export async function layout(ctx, o = {}) {
     ? `<a href="/me" title="个人中心"><span class="avatar" style="width:34px;height:34px;font-size:13px">${user.avatar ? `<img class="avatar" src="${esc(user.avatar)}" width="34" height="34" alt="">` : esc(String(user.username || 'U').slice(0, 1).toUpperCase())}</span></a>`
     : `<a class="btn btn-sm btn-primary" href="/login">登录</a>`;
   const body = o.body || '';
-  const pal = user && ['sakura','stone','peach'].includes(user.palette) ? user.palette : '';
-  const palAttr = pal ? ` data-palette="${esc(pal)}"` : '';
+  const pal = user && ['sakura','stone','peach'].includes(user.palette) ? user.palette : 'ink';
+  const palAttr = ` data-palette="${esc(pal)}"`;
   let unread = 0, notes = [];
   if (user) {
     const ur = await ctx.database.get('SELECT COUNT(*) AS n FROM notifications WHERE user_id=? AND read_at IS NULL', [user.id]);

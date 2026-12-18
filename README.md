@@ -139,3 +139,10 @@ Auth Login 与 LittleSkin 都是标准 OAuth2 授权码模式：`/auth/login/:pr
 - 个性化页主题色卡片去掉下方描述文字，只留色块、名称与「当前」标记。
 - 所有头衔徽章加入内联 SVG 图标（站长皇冠 / 管理员盾牌 / 社区探索者指南针 / 普通用户人像），保留 2s 泛光扫过：站长边框彩色循环呼吸、管理员文字蓝青黄三色动态渐变、社区探索者绿色渐变并泛光、普通用户灰色且不泛光。切换头衔时保留 SVG 图标。
 - 站长侧栏不再单独显示「管理权」（管理功能集成在「后台」）；管理员侧栏仍显示「管理权」。
+
+
+## 域名与个性化保存
+
+- 访问域名与白名单统一为 `https://comm.ffurry.cc.cd`，旧域名不再保留在白名单中。`BASE_URL` 派生 OAuth 的 `redirect_uri`（`/auth/callback/authlogin`、`/auth/callback/littleskin`）、站点直链与跳转提示白名单，改域名只需更新 `wrangler.toml` 的 `BASE_URL`，并在两个 OAuth 应用后台登记新回调地址。
+- 已有 D1 库执行一次 `migrate4.sql` 更新 `settings.link_whitelist`（白名单按主机名存储，不带协议，例如 `comm.ffurry.cc.cd`）；全新库跑 `schema.sql` 即可。两个 OAuth 应用后台需登记：`https://comm.ffurry.cc.cd/auth/callback/authlogin` 与 `https://comm.ffurry.cc.cd/auth/callback/littleskin`。
+- 个性化页改为**单选 + 手动保存**：主题与头衔各自严格单选，点击只更新待保存状态（「待保存」标记），点「保存设置」才提交 `/api/appearance/save`，成功后同步 html 主题属性、粒子颜色、所有头衔徽章并重新渲染页面。修复了移动端 touch 后 `:hover` 残留导致看起来"选中两个"，以及主题属性与 localStorage 串色导致切换不生效的问题。
