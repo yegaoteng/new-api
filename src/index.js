@@ -50,37 +50,37 @@ r.get('/d/mod/:fileId', api.downloadMod);
 r.get('/d/cf/:modId/:fileId', api.curseforgeDownload);
 r.get('/d/skin/:id', api.downloadSkin);
 
-r.get('/api/notifications', auth.listNotifications);
-r.get('/api/me', api.apiMe);
-r.get('/api/buckets', api.apiBuckets);
-r.get('/api/mods/search', api.modSearchApi);
-r.get('/api/mods/categories', api.categoriesApi);
-r.get('/api/skins/search', api.skinSearchApi);
-r.get('/api/external/:source/:id', api.externalApi);
-r.get('/api/littleskin/:type/:value', api.littleskinApi);
+r.get('/api/notifications', apiWrap(auth.listNotifications));
+r.get('/api/me', apiWrap(api.apiMe));
+r.get('/api/buckets', apiWrap(api.apiBuckets));
+r.get('/api/mods/search', apiWrap(api.modSearchApi));
+r.get('/api/mods/categories', apiWrap(api.categoriesApi));
+r.get('/api/skins/search', apiWrap(api.skinSearchApi));
+r.get('/api/external/:source/:id', apiWrap(api.externalApi));
+r.get('/api/littleskin/:type/:value', apiWrap(api.littleskinApi));
 r.get('/tex/:kind/:ref', api.textureProxy);
-r.get('/api/yggdrasil', api.yggdrasilMeta);
-r.post('/api/uploads/presign', api.presign);
-r.post('/api/forum/posts', api.createPost);
-r.post('/api/forum/comments', api.createComment);
-r.post('/api/auth/code', auth.requestCode);
-r.post('/api/auth/register', auth.register);
-r.post('/api/auth/login', auth.login);
-r.post('/api/auth/reset', auth.resetPassword);
-r.post('/api/me/profile', auth.updateProfile);
-r.post('/api/mail/read', auth.readMail);
-r.post('/api/appearance/save', appearance.saveAppearance);
-r.post('/api/appearance/palette', appearance.setPalette);
-r.post('/api/appearance/title', appearance.setTitle);
-r.post('/api/appearance/egg', appearance.unlockEgg);
-r.post('/api/mods', api.createMod);
-r.post('/api/mods/:id/files', api.addModFile);
-r.post('/api/forum/posts/:id/edit', api.updatePost);
-r.post('/api/forum/posts/:id/delete', api.deletePost);
-r.post('/api/mods/:id/edit', api.updateMod);
-r.post('/api/mods/:id/delete', api.deleteMod);
-r.post('/api/skins', api.createSkin);
-r.post('/api/external/import', api.importExternal);
+r.get('/api/yggdrasil', apiWrap(api.yggdrasilMeta));
+r.post('/api/uploads/presign', apiWrap(api.presign));
+r.post('/api/forum/posts', apiWrap(api.createPost));
+r.post('/api/forum/comments', apiWrap(api.createComment));
+r.post('/api/auth/code', apiWrap(auth.requestCode));
+r.post('/api/auth/register', apiWrap(auth.register));
+r.post('/api/auth/login', apiWrap(auth.login));
+r.post('/api/auth/reset', apiWrap(auth.resetPassword));
+r.post('/api/me/profile', apiWrap(auth.updateProfile));
+r.post('/api/mail/read', apiWrap(auth.readMail));
+r.post('/api/appearance/save', apiWrap(appearance.saveAppearance));
+r.post('/api/appearance/palette', apiWrap(appearance.setPalette));
+r.post('/api/appearance/title', apiWrap(appearance.setTitle));
+r.post('/api/appearance/egg', apiWrap(appearance.unlockEgg));
+r.post('/api/mods', apiWrap(api.createMod));
+r.post('/api/mods/:id/files', apiWrap(api.addModFile));
+r.post('/api/forum/posts/:id/edit', apiWrap(api.updatePost));
+r.post('/api/forum/posts/:id/delete', apiWrap(api.deletePost));
+r.post('/api/mods/:id/edit', apiWrap(api.updateMod));
+r.post('/api/mods/:id/delete', apiWrap(api.deleteMod));
+r.post('/api/skins', apiWrap(api.createSkin));
+r.post('/api/external/import', apiWrap(api.importExternal));
 
 r.get('/textures/:hash', api.compatTexture);
 r.get('/raw/:id.png', api.compatRaw);
@@ -90,9 +90,9 @@ r.get('/csl/:name.json', api.compatCsl);
 
 r.get('/manage', guard(moderation.managePage, 'admin'));
 r.get('/manage/:section', guard(moderation.managePage, 'admin'));
-r.post('/api/reports', moderation.createReport);
-r.post('/api/reports/:id/handle', moderation.handleReport);
-r.post('/api/admin/notify-push', moderation.notifyPush);
+r.post('/api/reports', apiWrap(moderation.createReport));
+r.post('/api/reports/:id/handle', apiWrap(moderation.handleReport));
+r.post('/api/admin/notify-push', apiWrap(moderation.notifyPush));
 r.get('/admin', guard(admin.adminPage, 'admin'));
 r.get('/admin/:section', guard(admin.adminPage, 'admin'));
 r.post('/admin/action/:name', admin.adminAction);
@@ -113,17 +113,34 @@ export default {
       if (typeof res === 'string') res = ctx.html(res, ctx.status || 200);
       return finalize(res, ctx);
     } catch (e) {
-      const page = await pages.errorPage(ctx, e);
+      console.error('[prism]', ctx.req.method, ctx.url.pathname, e?.stack || e);
+      if (ctx.url.pathname.startsWith('/api/')) {
+        return finalize(ctx.json({ ok: false, error: 'server_error', detail: String(e?.message || e).slice(0, 200) }, 500), ctx);
+      }
+      const page = await pages.errorPage(ctx, e).catch(() => '<!doctype html><title>出错</title>');
       return finalize(typeof page === 'string' ? ctx.html(page, 500) : page, ctx);
     }
   },
 };
 
+function apiWrap(fn) {
+  return async ctx => {
+    try { return await fn(ctx); }
+    catch (e) {
+      console.error('[prism:api]', ctx.req.method, ctx.url.pathname, e?.stack || e);
+      return ctx.json({ ok: false, error: 'server_error', detail: String(e?.message || e).slice(0, 200) }, 500);
+    }
+  };
+}
+
 function apiNormalize(ctx, res) {
-  if (typeof res === 'string') return ctx.json({ ok: false, error: 'forbidden' }, 403);
-  const loc = res?.headers?.get?.('location') || '';
+  if (typeof res === 'string' || !res || typeof res.headers?.get !== 'function') {
+    return ctx.json({ ok: false, error: 'forbidden' }, 403);
+  }
+  const loc = res.headers.get('location') || '';
   if (loc.includes('/login')) return ctx.json({ ok: false, error: 'login_required' }, 401);
-  const ct = res?.headers?.get?.('content-type') || '';
+  if (res.status >= 300 && res.status < 400) return ctx.json({ ok: false, error: 'login_required' }, 401);
+  const ct = res.headers.get('content-type') || '';
   if (!ct.includes('json')) return ctx.json({ ok: false, error: 'forbidden' }, 403);
   return res;
 }

@@ -383,12 +383,13 @@ var old=btn?btn.innerHTML:'';
 if(btn){btn.disabled=true;btn.innerHTML='<i class="btnspin"></i>';}
 var o={};new FormData(form).forEach(function(v,k){o[k]=v;});
 var done=function(){if(btn){btn.disabled=false;btn.innerHTML=old;}};
-fetch(form.action,{method:'POST',headers:{'content-type':'application/json','x-csrf-token':csrf()},body:JSON.stringify(o)})
-.then(function(x){if(x.redirected&&String(x.url||'').indexOf('/login')>=0){toast('会话已过期，请重新登录');setTimeout(function(){location.href='/login?next='+encodeURIComponent(location.pathname);},900);done();return null;}
+fetch(form.action,{method:'POST',redirect:'manual',headers:{'content-type':'application/json','x-csrf-token':csrf()},body:JSON.stringify(o)})
+.then(function(x){
+if(x.type==='opaqueredirect'||x.status===0||(x.status>=300&&x.status<400)||(x.redirected&&String(x.url||'').indexOf('/login')>=0)){toast('会话已过期，请重新登录');setTimeout(function(){location.href='/login?next='+encodeURIComponent(location.pathname);},900);done();return null;}
 return x.text().then(function(t){try{return JSON.parse(t);}catch(e){return {ok:false,error:x.status===401?'会话已过期，请重新登录':(x.status>=500?'服务器繁忙，请稍后重试':'请求未完成，请重试')};}});})
 .then(function(j){
 if(!j){return;}
-if(!j.ok){toast(j.error||'提交失败');done();return;}
+if(!j.ok){toast(j.error==='server_error'&&j.detail?('服务器内部错误：'+j.detail):(j.error||'提交失败'));done();return;}
 if(form.hasAttribute('data-json-stay')){done();return;}
 nav(j.url||'/me');
 }).catch(function(e){toast('网络异常，请重试');done();});

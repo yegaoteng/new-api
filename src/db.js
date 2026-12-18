@@ -40,7 +40,9 @@ export async function audit(ctx, action, detail = '') {
       }
     } catch { }
   }
-  await ctx.database.run('INSERT INTO audit_logs(user_id,action,detail,created_at) VALUES(?,?,?,?)', [ctx.user?.id || null, action, String(detail).slice(0, 500), Math.floor(Date.now() / 1000)]);
+  try {
+    await ctx.database.run('INSERT INTO audit_logs(user_id,action,detail,created_at) VALUES(?,?,?,?)', [ctx.user?.id || null, action, String(detail).slice(0, 500), Math.floor(Date.now() / 1000)]);
+  } catch (e) { console.error('[prism:audit]', e?.message || e); }
 }
 
 export async function categories(ctx, kind) {

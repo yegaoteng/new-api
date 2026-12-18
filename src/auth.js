@@ -76,7 +76,9 @@ async function findLocal(ctx, account) {
 }
 
 export async function pushNotice(ctx, uid, title, body) {
-  await ctx.database.run('INSERT INTO notifications(user_id,title,body,created_at) VALUES(?,?,?,?)', [uid, String(title).slice(0, 120), String(body).slice(0, 4000), nowSec()]);
+  try {
+    await ctx.database.run('INSERT INTO notifications(user_id,title,body,created_at) VALUES(?,?,?,?)', [uid, String(title).slice(0, 120), String(body).slice(0, 4000), nowSec()]);
+  } catch (e) { console.error('[prism:notify]', e?.message || e); }
 }
 
 async function welcomeNotices(ctx, uid) {

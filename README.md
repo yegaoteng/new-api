@@ -186,3 +186,13 @@ Auth Login 与 LittleSkin 都是标准 OAuth2 授权码模式：`/auth/login/:pr
 - `index.js` 新增 `apiNormalize`：所有 `/api/*` 响应统一保证是 JSON，重定向到 `/login` 转 `{ok:false,error:'login_required'}` 401，其它非 JSON 转 `forbidden` 403，未匹配路由转 `not_found` 404。
 - 前端 `data-json-form` 与 `apiPost` 改为 `text()` + `try JSON.parse` 安全解析，按状态码给出「会话已过期，请重新登录 / 服务器繁忙 / 请求未完成」等可读提示，不再把原始异常糊给用户；检测到重定向到登录页时提示后自动跳转。
 - 避开模板字符串吞掉 `\/` 导致内联脚本整段失效的问题（改用 `indexOf('/login')`）。
+
+## 全量健壮性修复（举报处置仍提示"请求未完成"）
+
+根因不是网络，而是**服务器内部副作用抛异常后顶层 catch 返回 HTML 错误页**：旧库若缺 `notifications` / `audit_logs` 等后加的表，`handleReport` 末尾的 `pushNotice` / `audit` 会抛错；此时处置其实已写库，但响应变成 500 HTML，前端拿不到 JSON，用户误以为失败而反复点击，第二次又报 `already_handled`。
+
+- **全量 API 包装**：33 个 `/api/*` 路由统一经 `apiWrap`，任何未捕获异常都返回 `{ok:false,error:'server_error',detail:'...'}` 500 JSON，并 `console.error` 打日志；`apiNormalize` 增强为拦截字符串响应、3xx、非 JSON content-type、以及 location 指向 `/login` 的重定向。
+- **顶层 catch**：`/api/*` 异常一律 JSON 化（带可读 detail），只有页面请求才渲染 HTML 错误页；errorPage 本身再抛也有静态兜底。
+- **副作用降级**：`audit` 与 `pushNotice` 的写库各自 try/catch 并记日志，通知/审计失败不再阻断举报处置、发帖、推送等主流程。
+- **前端**：`data-json-form` 的 fetch 改为 `redirect:'manual'`，识别 `opaqueredirect`/3xx/0 状态为会话过期并跳转登录；`server_error` 时直接显示具体原因，便于定位；不再出现原始异常文本。
+- **回归**：新增全量遍历 33 个 API 路由断言「绝不泄漏 HTML / 一定可 JSON 解析」、注入 D1 抛错、模拟旧库删掉 `notifications`+`audit_logs` 后处置仍成功、Neon 分库专项、8 组浏览器冒烟。
