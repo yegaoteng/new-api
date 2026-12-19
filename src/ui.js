@@ -368,10 +368,15 @@ status.textContent='正在申请上传地址…';bar.style.width='8%';
 fetch('/api/uploads/presign',{method:'POST',headers:{'content-type':'application/json','x-csrf-token':csrf()},body:JSON.stringify({kind:kind,filename:f.name,size:f.size,contentType:f.type,bucket_id:bucket?bucket.value:''})})
 .then(function(x){return x.json();}).then(function(j){
 if(!j.ok)throw new Error(j.error||'申请失败');
-status.textContent='正在直传存储桶…';bar.style.width='30%';
-return fetch(j.uploadUrl,{method:'PUT',headers:{'content-type':f.type||'application/octet-stream'},body:f}).then(function(u){if(!u.ok)throw new Error('上传失败 '+u.status);return j;});
-}).then(function(j){
-return f.arrayBuffer().then(function(buf){return crypto.subtle.digest('SHA-512',buf).then(function(h){return{j:j,sha:Array.from(new Uint8Array(h)).map(function(x){return x.toString(16).padStart(2,'0')}).join('')};});});
+status.textContent='正在签名上传…';bar.style.width='30%';
+return fetch('/api/uploads/put',{method:'POST',credentials:'same-origin',headers:{'content-type':f.type||'application/octet-stream','accept':'application/json','x-prism-api':'1','x-prism-upload-key':j.key,'x-prism-upload-bucket':String(j.bucketId)},body:f})
+.then(function(u){return u.text().then(function(t){try{return JSON.parse(t);}catch(e){return{ok:false};}});}).then(function(a){
+if(a.ok)return{j:j,sha:a.sha512};
+// 同源签名通道异常时才尝试跨域预签名 PUT
+return fetch(j.uploadUrl,{method:'PUT',headers:{'content-type':f.type||'application/octet-stream'},body:f}).then(function(u){if(!u.ok)throw new Error('上传失败 '+u.status);return j;}).then(function(jj){
+return f.arrayBuffer().then(function(buf){return crypto.subtle.digest('SHA-512',buf).then(function(h){return{j:jj,sha:Array.from(new Uint8Array(h)).map(function(x){return x.toString(16).padStart(2,'0')}).join('')};});});
+});
+});
 }).then(function(o){
 bar.style.width='100%';
 if(kind==='avatar'){
@@ -752,7 +757,7 @@ export async function layout(ctx, o = {}) {
     if (ctx.user) { ctx.headers.set('x-prism-csrf', await csrfToken(ctx)); }
     return `<div class="view-in">${body}</div>`;
   }
-  return `<!doctype html><html lang="zh-CN" data-theme="dark" data-drawer="open"${palAttr} data-whitelist="${esc(wl)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf" content="${csrf}"><meta name="prism-ver" content="34"><link rel="icon" href="${LOGO}"><title>${esc(o.title || s.site_name || 'xfan mc')}</title><style>${CSS}</style><script>${HEAD_INIT}</script></head><body>
+  return `<!doctype html><html lang="zh-CN" data-theme="dark" data-drawer="open"${palAttr} data-whitelist="${esc(wl)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf" content="${csrf}"><meta name="prism-ver" content="35"><link rel="icon" href="${LOGO}"><title>${esc(o.title || s.site_name || 'xfan mc')}</title><style>${CSS}</style><script>${HEAD_INIT}</script></head><body>
 <canvas id="prism-bg"></canvas><div class="drawer-scrim"></div>
 <aside class="sidebar"><a class="logo" href="/"><img class="logoimg" src="${LOGO}" alt=""><span>${esc(s.site_name || 'xfan mc')}</span></a><div class="group">导航</div>${navHtml}${staffNav}<div class="drawer-status">正在切换页面…</div><button class="foot" type="button" data-egg-btn>by xfan</button></aside>
 <div class="main"><header class="topbar"><div class="lead"><button class="btn btn-sm btn-ghost navicon" data-drawer-toggle title="展开/收起侧栏"><i></i></button></div><div class="crumb">${esc(crumb)}</div><div class="actions">${mail}<button class="btn btn-sm btn-ghost themeicon" data-theme-toggle title="切换亮暗色"><i></i></button>${account}</div></header>

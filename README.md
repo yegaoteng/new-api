@@ -313,3 +313,13 @@ Auth Login 与 LittleSkin 都是标准 OAuth2 授权码模式：`/auth/login/:pr
 - **减少存储桶请求**：`/tex/*` 走 Cache API + `Cache-Control/CDN-Cache-Control/Cloudflare-CDN-Cache-Control: public,max-age=86400`，前端纹理 `cache:'force-cache'`；下载类 302 可缓存 1 小时；内置默认皮肤不占桶。
 - **中文模糊搜索**：本地模组查询按原词、去空格、中文 2-gram 生成多组 LIKE OR；含中文的关键词只查本地，不再向 Modrinth/CurseForge 发无意义请求。
 - 版本标识升到 34。
+
+## 本轮：披风去重、签名上传、LittleSkin 推荐元数据兜底
+
+- **两个「披风」选项**：`categories` 表里本来已有 `('skin','cape','披风',...)`，上一版又在 tabs 和下拉里各硬编码追加了一个，导致重复且两个都高亮。现在检测 `hasCapeCat`，已有则复用、不追加；下拉选项也去重，披风 tab 统一由 `capeOn` 判高亮。
+- **上传改用服务端签名**：浏览器不再直连 S3 端点（跨域 CORS 导致 `Failed to fetch`）。新增 `POST /api/uploads/put`，前端把文件 POST 到本站并带 `x-prism-upload-key` / `x-prism-upload-bucket`，Worker 校验 key 前缀后用 SigV4 `putObject` 签名 PUT 到桶，返回 sha512；仅当同源通道异常才回退到旧的跨域预签名 PUT。key 有白名单正则，防任意写入。
+- **LittleSkin 推荐拉不到的原因**：① LittleSkin 新版皮肤库查询接口是 `GET /skinlib/list`（`filter` 支持 skin/steve/alex/cape，`sort` 支持 time/likes），旧的 `/skinlib/data` 已不稳定；② `cached()` 的 Cache API `match/put` 未包容错，一旦抛错整次拉取被吞掉。现在 6 个地址依次回退（`/skinlib/list` 优先、含备用域），`cached` 全程 try/catch 并在网络异常时返回旧缓存，解析支持数组/`data`/`data.data` 嵌套及 HTML 文本里提取 tid。
+- **拉取的皮肤只存元数据**：新增 `ls_items`（tid/name/likes/type/elytra/updated_at），成功拉取即 upsert；远端失败时用本地元数据显示推荐，纹理仍走 `/tex/*` 代理 + CDN 缓存，不落桶、不写 `skins` 表。内置 3 条真实 tid 作首次种子，归入 `CONTENT_TABLES`（Neon 模式随内容库）。
+- 修掉 `littleskinFeatured` 用调用参数覆盖远端 `type` 的 bug（会把皮肤误标成披风），并按分类过滤，避免串类。
+- 旧库需跑 `migrate7.sql`（建 `ls_items`）；Neon 用 `schema_neon.sql`。
+- 版本标识升到 35。

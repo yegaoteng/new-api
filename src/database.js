@@ -1,7 +1,7 @@
 import { db as d1Driver } from './db.js';
 import { neonQuery, neonConfigured, neonHost, neonPing, isCapacityError } from './neon.js';
 
-export const CONTENT_TABLES = new Set(['posts', 'comments', 'mods', 'mod_files', 'skins', 'categories']);
+export const CONTENT_TABLES = new Set(['posts', 'comments', 'mods', 'mod_files', 'skins', 'categories', 'ls_items']);
 export const CREDENTIAL_TABLES = new Set(['users', 'sessions', 'oauth_states', 'email_codes']);
 export const RESERVE_RATIO = 0.05;
 export const DEFAULT_CAPACITY = 500 * 1024 * 1024;

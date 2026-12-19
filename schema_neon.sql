@@ -129,3 +129,12 @@ INSERT INTO categories(kind, slug, name, description, sort) VALUES
 ('skin','minimal','极简','简洁配色皮肤',4),
 ('skin','cape','披风','披风材质',5)
 ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS ls_items (
+  tid TEXT PRIMARY KEY,
+  name TEXT NOT NULL DEFAULT '',
+  likes INTEGER NOT NULL DEFAULT 0,
+  type TEXT NOT NULL DEFAULT 'skin',
+  elytra INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL
+);

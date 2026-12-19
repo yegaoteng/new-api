@@ -4,6 +4,7 @@ import { layout, badge, empty, sectionHead, pageNav, groupNav, sortBar, field, s
 import { buckets } from './s3.js';
 import { aggregateSearch, modCategories, skinSearch, forumList } from './search.js';
 import { modrinthProject, modrinthVersions, curseforgeMod, curseforgeFiles, littleskinUrl, littleskinFeatured } from './external.js';
+import { lsStore, lsFallback, lsSeed } from './lsmeta.js';
 import { loginErrorText, isAdmin, isOwner } from './oauth.js';
 import { titleHtml } from './appearance.js';
 import { authForms } from './auth.js';
@@ -428,14 +429,26 @@ ${sectionHead('下载 / 版本文件')}${versionFolds(normalizeFiles(files, sour
 async function skinItems(ctx) {
   const cat0 = ctx.query.get('category') || '';
   const capeCat = cat0 === 'cape' || cat0 === '披风';
-  const [local, featured] = await Promise.all([
+  const filter = capeCat ? 'cape' : 'skin';
+  const [local, remote] = await Promise.all([
     skinSearch(ctx, { limit: 40, category: capeCat ? '' : cat0, q: ctx.query.get('q') || '' }),
-    littleskinFeatured(ctx.env, 20, Math.max(1, Number(ctx.query.get('page') || 1)), capeCat ? 'cape' : 'skin'),
+    littleskinFeatured(ctx.env, 20, Math.max(1, Number(ctx.query.get('page') || 1)), filter),
   ]);
+  // 拉取到的皮肤只在本地存元数据，纹理仍从 LittleSkin 实时获取
+  await lsSeed(ctx);
+  const typed = remote.filter(x => (x.type || filter) === filter);
+  await lsStore(ctx, typed);
+  const meta = await lsFallback(ctx, filter, 20);
+  const merged = [...typed, ...meta.filter(m => !typed.some(r => r.tid === m.tid))].slice(0, 20);
   return [
     ...local.items.map(x => ({ ...x, local: true })),
-    ...featured.map(f => ({ local: false, tid: f.tid, name: f.name, title: f.name, id: `ls-${f.tid}`, avatar3d: f.avatar3d, likes: f.likes, downloads: 0, skinKind: f.type === 'cape' ? 'cape' : 'skin', elytra: !!f.elytra })),
+    ...merged.map(f => ({ local: false, tid: f.tid, name: f.name, title: f.name, id: `ls-${f.tid}`, avatar3d: littleskinAvatar3dEnv(ctx.env, f.tid), likes: f.likes, downloads: 0, skinKind: f.type === 'cape' ? 'cape' : 'skin', elytra: !!f.elytra })),
   ];
+}
+
+function littleskinAvatar3dEnv(env, tid) {
+  const b = env.LITTLESKIN_API_BASE || 'https://littleskin.cn';
+  return `${b}/avatar/${encodeURIComponent(String(tid))}?3d&size=256`;
 }
 
 export async function skinsIndex(ctx) {
@@ -443,11 +456,16 @@ export async function skinsIndex(ctx) {
   const cats = await categories(ctx, 'skin');
   const cat = ctx.query.get('category') || '', q = ctx.query.get('q') || '';
   const capeOn = cat === 'cape' || cat === '披风';
-  const tabs = `<a href="/skins" class="${!cat ? 'on' : ''}">全部</a>` + cats.map(c => `<a href="/skins?category=${encodeURIComponent(c.slug)}" class="${cat === c.slug || cat === c.name ? 'on' : ''}">${esc(c.name)}</a>`).join('') + `<a href="/skins?category=cape" class="${capeOn ? 'on' : ''}">披风</a>`;
+  const hasCapeCat = cats.some(c => c.slug === 'cape' || c.name === '披风');
+  const catTabs = cats.map(c => `<a href="/skins?category=${encodeURIComponent(c.slug)}" class="${cat === c.slug || cat === c.name || (capeOn && (c.slug === 'cape' || c.name === '披风')) ? 'on' : ''}">${esc(c.name)}</a>`).join('');
+  const tabs = `<a href="/skins" class="${!cat ? 'on' : ''}">全部</a>` + catTabs + (hasCapeCat ? '' : `<a href="/skins?category=cape" class="${capeOn ? 'on' : ''}">披风</a>`);
+  const catOpts = cats.filter(c => c.slug !== 'cape' && c.name !== '披风')
+    .map(c => `<option value="${esc(c.slug)}" ${cat === c.slug || cat === c.name ? 'selected' : ''}>${esc(c.name)}</option>`).join('')
+    + `<option value="cape" ${capeOn ? 'selected' : ''}>披风</option>`;
   const active = (cat ? 1 : 0) + (q ? 1 : 0);
   const fold = `<details class="filterfold" ${active || ['category', 'q'].some(k => ctx.query.has(k)) ? 'open' : ''}><summary><span>筛选${active ? badge(`${active} 项条件`, 'b') : ''}</span><span class="tiny muted">${active ? '收起' : '展开设置条件'}</span></summary>
 <form class="filters skinfilters" method="get" action="/skins" data-spa-form><input type="hidden" name="q" value="${esc(q)}">
-<div><label>分类</label><select name="category"><option value="">全部分类</option>${cats.map(c => `<option value="${esc(c.slug)}" ${cat === c.slug || cat === c.name ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}<option value="cape" ${capeOn ? 'selected' : ''}>披风</option></select></div>
+<div><label>分类</label><select name="category"><option value="">全部分类</option>${catOpts}</select></div>
 <div><label>操作</label><button class="btn btn-primary" type="submit">筛选</button></div></form></details>`;
   const body = `<div class="between" style="margin-bottom:12px"><div><h1 style="margin:0">皮肤库</h1><div class="muted small">${items.length} 个材质</div></div><a class="btn btn-primary btn-sm" href="/skins/publish">发布皮肤</a></div>
 ${searchBar('/skins', q, '搜索皮肤…', { category: cat })}${fold}<div class="tabs">${tabs}</div>

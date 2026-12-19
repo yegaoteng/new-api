@@ -61,6 +61,7 @@ r.get('/api/littleskin/:type/:value', apiWrap(api.littleskinApi));
 r.get('/tex/:kind/:ref', api.textureProxy);
 r.get('/api/yggdrasil', apiWrap(api.yggdrasilMeta));
 r.post('/api/uploads/presign', apiWrap(api.presign));
+r.post('/api/uploads/put', apiWrap(api.uploadPut));
 r.post('/api/forum/posts', apiWrap(api.createPost));
 r.post('/api/forum/comments', apiWrap(api.createComment));
 r.post('/api/auth/code', apiWrap(auth.requestCode));

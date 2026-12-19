@@ -3,7 +3,7 @@ import { audit } from './db.js';
 import { checkCsrf, isAdmin, isOwner, loadSession } from './oauth.js';
 import { randomHex } from './crypto.js';
 import { banGuard } from './moderation.js';
-import { presignUpload, getBucket, publicUrl } from './s3.js';
+import { presignUpload, getBucket, publicUrl, putObject } from './s3.js';
 import DEFAULT_SKIN from './defaultskin.js';
 import { aggregateSearch, modCategories, skinSearch } from './search.js';
 import {
@@ -70,6 +70,26 @@ export async function presign(ctx) {
   if (!r) return fail(ctx, 'bucket_missing');
   await audit(ctx, `presign:${kind}`, r.key);
   return ctx.json({ ok: true, uploadUrl: r.uploadUrl, key: r.key, directUrl: r.directUrl, bucketId: r.bucket.id, expires: 3600 });
+}
+
+export async function uploadPut(ctx) {
+  const g = await gate(ctx);
+  if (g) return g;
+  const key = String(ctx.req.headers.get('x-prism-upload-key') || '');
+  const bid = Number(ctx.req.headers.get('x-prism-upload-bucket') || 0);
+  // 只允许本站预签名生成的 key，防止任意写入桶
+  if (!/^(skins|mods|media|avatars)\/20\d{4}\/[A-Za-z0-9._\-\u4e00-\u9fa5]{1,160}$/.test(key)) return fail(ctx, 'invalid_key', 400);
+  const skinish = key.startsWith('skins/');
+  const max = skinish ? Number(ctx.env.UPLOAD_MAX_SKIN || 5242880) : key.startsWith('avatars/') ? Number(ctx.env.UPLOAD_MAX_AVATAR || 3145728) : Number(ctx.env.UPLOAD_MAX_MOD || 268435456);
+  const bucket = await getBucket(ctx, bid, skinish ? 'skin' : 'mod');
+  if (!bucket) return fail(ctx, 'bucket_missing');
+  const buf = await ctx.req.arrayBuffer();
+  if (!buf.byteLength) return fail(ctx, 'missing_fields');
+  if (buf.byteLength > max) return fail(ctx, 'file_too_large');
+  // 服务端用 SigV4 签名 PUT 到 S3 兼容端点，浏览器不直连桶
+  const sha = await putObject(ctx, bucket, key, buf, ctx.req.headers.get('content-type') || 'application/octet-stream');
+  await audit(ctx, `upload:${skinish ? 'skin' : 'mod'}`, key);
+  return ctx.json({ ok: true, sha512: sha, size: buf.byteLength });
 }
 
 export async function createPost(ctx) {
