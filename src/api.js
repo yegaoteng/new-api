@@ -449,6 +449,14 @@ export async function textureProxy(ctx) {
   return await cachedImage(ctx, async () => {
     if (kind === 'default') return imgResponse(Uint8Array.from(atob(DEFAULT_SKIN), c => c.charCodeAt(0)));
     let res = null;
+    if (kind === 'steve') {
+      // 官方史蒂夫模板：优先前端直连，CORS 受限时由本站代理并缓存
+      res = await fetch('https://assets.mojang.com/SkinTemplates/steve.png', { headers: { 'user-agent': 'PrismMC/1.0' } }).catch(() => null);
+      if (!res?.ok) return ctx.text('404', 404);
+      const sb = await res.arrayBuffer();
+      if (sb.byteLength < 8 || new Uint8Array(sb, 0, 4).join(',') !== '137,80,78,71') return ctx.text('404', 404);
+      return imgResponse(sb);
+    }
     if (kind === 'avatar') {
       const b = ctx.env.LITTLESKIN_API_BASE || 'https://littleskin.cn';
       res = await fetch(`${b}/avatar/${encodeURIComponent(ref)}?3d&size=512`, { headers: { 'user-agent': 'PrismMC/1.0' } }).catch(() => null);

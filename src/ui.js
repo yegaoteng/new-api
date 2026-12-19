@@ -62,6 +62,7 @@ a{color:inherit;text-decoration:none}a:hover{color:var(--brand2)}img{max-width:1
 .skin3dcanvas{position:absolute;inset:0;width:100%;height:100%;display:block;opacity:0;transition:opacity .3s;z-index:2}
 .skin3dmsg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:14px;font-size:12.5px;color:var(--muted);z-index:1;line-height:1.6}
 .skin3dmsg[hidden]{display:none}
+.backtog.on{border-color:var(--brand2);color:var(--brand2);box-shadow:0 0 0 1px var(--brand2) inset,0 0 14px rgba(139,124,255,.32)}
 .skin3dmsg[data-skin-retry]{cursor:pointer;color:var(--brand2);font-weight:700}
 .skin3dbadge{position:absolute;top:7px;right:7px;z-index:2;font-size:10px;font-weight:800;letter-spacing:.5px;color:#fff;background:rgba(139,124,255,.85);padding:2px 7px;border-radius:999px;pointer-events:none}
 .skin3dlg{width:100%;min-width:200px;max-width:280px;margin:0 auto;aspect-ratio:1/1}
@@ -285,6 +286,8 @@ busy=false;r.setAttribute('data-loading','0');dispatch('prism-load-end');
 });
 }
 d.addEventListener('click',function(ev){
+var bt=ev.target.closest('[data-3d-back]');
+if(bt){ev.preventDefault();ev.stopPropagation();switchBack(bt.getAttribute('data-3d-back'));return;}
 var z0=ev.target.closest('[data-zoom]');
 if(z0){var s0=z0.getAttribute('src')||'';if(s0){ev.preventDefault();ev.stopPropagation();lbOpen(s0,z0.tagName==='VIDEO');return;}}
 var sr=ev.target.closest('[data-skin-retry]');
@@ -456,6 +459,10 @@ function texSources(el){
 try{var a=JSON.parse(el.dataset.srcs||'[]');if(a.length)return a;}catch(e){}
 return el.dataset.tex?[el.dataset.tex]:[];
 }
+function baseSources(el){
+var a=(el.dataset.baseSkin||'https://assets.mojang.com/SkinTemplates/steve.png');
+return [a,'/tex/steve/1','/tex/default/1'].filter(Boolean);
+}
 function fetchTex(srcs,i){
 if(i>=srcs.length)return Promise.reject(new Error('tex_exhausted'));
 return fetch(srcs[i],{mode:'cors',credentials:'omit',cache:'force-cache'}).then(function(r){
@@ -495,17 +502,18 @@ v.autoRotate=true;v.autoRotateSpeed=.6;
 if(v.globalLight)v.globalLight.intensity=3;
 if(v.cameraLight)v.cameraLight.intensity=.6;
 if(S.WalkingAnimation)try{v.animation=new S.WalkingAnimation();}catch(e){}
-var rec={el:el,cv:cv,v:v,blobs:[]};
+var rec={el:el,cv:cv,v:v,blobs:[],cape:null,base:null};
 skinViewers.push(rec);
 var capeMode=el.dataset.skinKind==='cape';
 var finish=function(){if(!el.isConnected)return dropSkin(el);cv.style.opacity='1';el.classList.add('has3d');if(msg)msg.hidden=true;};
 var tex=fetchTex(texSources(el),0);
-var base=capeMode?fetchTex(['/tex/default/1'],0):null;
+var base=capeMode?fetchTex(baseSources(el),0):null;
 Promise.all([base,tex]).then(function(a){
 if(!el.isConnected){a.forEach(function(u){if(u)URL.revokeObjectURL(u);});return dropSkin(el);}
 var skinUrl=a[0],capeUrl=a[1];
 if(skinUrl)rec.blobs.push(skinUrl);
 if(capeUrl)rec.blobs.push(capeUrl);
+if(capeMode){rec.base=skinUrl;rec.cape=capeUrl;}
 if(capeMode){
 var lp;try{lp=v.loadSkin(skinUrl,{model:'auto-detect'});}catch(e){lp=v.loadSkin(skinUrl);}
 return Promise.resolve(lp).then(function(){
@@ -523,6 +531,19 @@ function showSkinRetry(el){
 if(el.dataset.retried)return;
 el.dataset.retried='1';
 setTimeout(function(){if(el.isConnected){delete el.dataset.mounted;delete el.dataset.retried;if(el.classList.contains('has3d'))return;mountSkin(el);}},1400);
+}
+function switchBack(eq){
+var el=d.querySelector('.skin3d[data-skin-kind="cape"]');
+if(!el)return;
+eq=eq==='elytra'?'elytra':'cape';
+el.dataset.backEquipment=eq;
+d.querySelectorAll('[data-3d-back]').forEach(function(b){var on=b.getAttribute('data-3d-back')===eq;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on?'true':'false');});
+var rec=skinViewers.find(function(o){return o.el===el;});
+if(rec&&rec.v&&rec.cape){
+try{rec.v.loadCape(rec.cape,{backEquipment:eq});}catch(e){try{rec.v.loadCape(rec.cape);}catch(x){}}
+return;
+}
+dropSkin(el);mountSkin(el);
 }
 function observeSkins(){
 if(skinFallback){fallbackSkins();return;}
@@ -773,7 +794,7 @@ export async function layout(ctx, o = {}) {
     if (ctx.user) { ctx.headers.set('x-prism-csrf', await csrfToken(ctx)); }
     return `<div class="view-in">${body}</div>`;
   }
-  return `<!doctype html><html lang="zh-CN" data-theme="dark" data-drawer="open"${palAttr} data-whitelist="${esc(wl)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf" content="${csrf}"><meta name="prism-ver" content="36"><link rel="icon" href="${LOGO}"><title>${esc(o.title || s.site_name || 'xfan mc')}</title><style>${CSS}</style><script>${HEAD_INIT}</script></head><body>
+  return `<!doctype html><html lang="zh-CN" data-theme="dark" data-drawer="open"${palAttr} data-whitelist="${esc(wl)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf" content="${csrf}"><meta name="prism-ver" content="37"><link rel="icon" href="${LOGO}"><title>${esc(o.title || s.site_name || 'xfan mc')}</title><style>${CSS}</style><script>${HEAD_INIT}</script></head><body>
 <canvas id="prism-bg"></canvas><div class="drawer-scrim"></div>
 <aside class="sidebar"><a class="logo" href="/"><img class="logoimg" src="${LOGO}" alt=""><span>${esc(s.site_name || 'xfan mc')}</span></a><div class="group">导航</div>${navHtml}${staffNav}<div class="drawer-status">正在切换页面…</div><button class="foot" type="button" data-egg-btn>by xfan</button></aside>
 <div class="main"><header class="topbar"><div class="lead"><button class="btn btn-sm btn-ghost navicon" data-drawer-toggle title="展开/收起侧栏"><i></i></button></div><div class="crumb">${esc(crumb)}</div><div class="actions">${mail}<button class="btn btn-sm btn-ghost themeicon" data-theme-toggle title="切换亮暗色"><i></i></button>${account}</div></header>
