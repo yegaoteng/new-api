@@ -740,14 +740,14 @@ requestAnimationFrame(loop);tick+=.016;k+=((focus?1:0)-k)*.075;
 var side=(document.documentElement.getAttribute('data-drawer')==='open'&&innerWidth>1100)?232:0;
 var shift=(side/2)/innerWidth*vw;
 for(i=0;i<N;i++){
-var j=i*3,ang=(i/N)*Math.PI*2*3+tick*3.6,R=58+(i%9)*4.2;
+var j=i*3,ang=(i/N)*Math.PI*2*3+tick*2.4,R=58+(i%9)*4.2;
 var cx=Math.cos(ang)*R+shift*k,cy=Math.sin(ang)*R,cz=Math.sin(ang*1.7)*16;
 var bx=base[j]+Math.sin(tick*.55+i*.13)*7,by=base[j+1]+Math.cos(tick*.44+i*.13)*7,bz=base[j+2];
 var tx=bx+(cx-bx)*k,ty=by+(cy-by)*k,tz=bz+(cz-bz)*k;
 pos[j]+=(tx-pos[j])*.085;pos[j+1]+=(ty-pos[j+1])*.085;pos[j+2]+=(tz-pos[j+2])*.085;
 }
 geo.attributes.position.needsUpdate=true;
-pts.rotation.y+=.0015+k*.006;
+pts.rotation.y+=.0015+k*.004;
 mat.opacity=.66+k*.28;mat.size=6+k*2.2;
 renderer.render(scene,cam);
 })();
@@ -794,7 +794,7 @@ export async function layout(ctx, o = {}) {
     if (ctx.user) { ctx.headers.set('x-prism-csrf', await csrfToken(ctx)); }
     return `<div class="view-in">${body}</div>`;
   }
-  return `<!doctype html><html lang="zh-CN" data-theme="dark" data-drawer="open"${palAttr} data-whitelist="${esc(wl)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf" content="${csrf}"><meta name="prism-ver" content="38"><link rel="icon" href="${LOGO}"><title>${esc(o.title || s.site_name || 'xfan mc')}</title><style>${CSS}</style><script>${HEAD_INIT}</script></head><body>
+  return `<!doctype html><html lang="zh-CN" data-theme="dark" data-drawer="open"${palAttr} data-whitelist="${esc(wl)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf" content="${csrf}"><meta name="prism-ver" content="39"><link rel="icon" href="${LOGO}"><title>${esc(o.title || s.site_name || 'xfan mc')}</title><style>${CSS}</style><script>${HEAD_INIT}</script></head><body>
 <canvas id="prism-bg"></canvas><div class="drawer-scrim"></div>
 <aside class="sidebar"><a class="logo" href="/"><img class="logoimg" src="${LOGO}" alt=""><span>${esc(s.site_name || 'xfan mc')}</span></a><div class="group">导航</div>${navHtml}${staffNav}<div class="drawer-status">正在切换页面…</div><button class="foot" type="button" data-egg-btn>by xfan</button></aside>
 <div class="main"><header class="topbar"><div class="lead"><button class="btn btn-sm btn-ghost navicon" data-drawer-toggle title="展开/收起侧栏"><i></i></button></div><div class="crumb">${esc(crumb)}</div><div class="actions">${mail}<button class="btn btn-sm btn-ghost themeicon" data-theme-toggle title="切换亮暗色"><i></i></button>${account}</div></header>
