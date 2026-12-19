@@ -207,6 +207,13 @@ export function createCtx(req, env, url) {
 
 export function finalize(res, ctx) {
   const out = new Response(res.body, res);
+  if ((out.headers.get('content-type') || '').includes('text/html')) {
+    out.headers.set('cache-control', 'private, no-store, no-cache, must-revalidate');
+    out.headers.set('cdn-cache-control', 'no-store');
+    out.headers.set('cloudflare-cdn-cache-control', 'no-store');
+    const v = out.headers.get('vary') || '';
+    if (!v.toLowerCase().includes('cookie')) out.headers.set('vary', v ? v + ', Cookie' : 'Cookie');
+  }
   for (const c of ctx.cookieJar) out.headers.append('set-cookie', c);
   ctx.headers.forEach((v, k) => out.headers.set(k, v));
   return out;

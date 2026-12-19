@@ -244,7 +244,7 @@ export function authForms(ctx, mode = 'login') {
   const csrf = '';
   if (mode === 'register') {
     return `<div class="authbox"><div class="tabs authtabs"><a href="/login" class="">登录</a><a href="/register" class="on">注册</a></div>
-<form method="post" class="panel authform" action="/api/auth/register" data-json-form><input type="hidden" name="action_token" value="">
+<form method="post" class="panel authform" action="/api/auth/register" data-json-form>
 ${fld('用户名', 'username', 'text')}
 ${fld('邮箱', 'email', 'email')}
 <div class="field"><label>邮箱验证码</label><div class="row" style="gap:8px;flex-wrap:nowrap"><input name="code" required inputmode="numeric" maxlength="6" placeholder="验证码" style="flex:1;min-width:0"><button class="btn btn-sm" type="button" data-send-code="register">获取验证码</button></div></div>
@@ -253,7 +253,7 @@ ${fld('确认密码', 'confirm', 'password')}
 <button class="btn btn-primary" type="submit" style="width:100%;margin-top:6px">注册</button></form></div>`;
   }
   return `<div class="authbox"><div class="tabs authtabs"><a href="/login" class="on">登录</a><a href="/register" class="">注册</a></div>
-<form method="post" class="panel authform" action="/api/auth/login" data-json-form><input type="hidden" name="action_token" value=""><input type="hidden" name="next" value="${next}">
+<form method="post" class="panel authform" action="/api/auth/login" data-json-form><input type="hidden" name="next" value="${next}">
 ${fld('用户名或邮箱', 'account', 'text')}
 <div class="field"><label>登录方式</label><div class="row authtabs2"><button class="btn btn-sm btn-primary on" type="button" data-login-mode="password">密码登录</button><button class="btn btn-sm" type="button" data-login-mode="code">验证码登录</button></div></div>
 <div data-pw-field>${fld('密码', 'password', 'password')}</div>

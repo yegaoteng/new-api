@@ -122,8 +122,8 @@ export function requireLogin(ctx) {
 export async function requireAdmin(ctx) {
   const api = ctx.url.pathname.startsWith('/api/') || ctx.req.headers.get('x-prism-api') === '1';
   if (!ctx.user) {
-    console.error('[prism:guard] no user', ctx.req?.method, ctx.url?.pathname, api ? 'api' : 'page', 'actionAuth', !!ctx.actionAuth);
-    if (api) return ctx.json({ ok: false, error: 'login_required', message: '页面状态已过期，请刷新页面后重试' }, 401);
+    console.error('[prism:guard] no user', ctx.req?.method, ctx.url?.pathname, api ? 'api' : 'page', 'native', !!ctx.native);
+    if (api) return ctx.json({ ok: false, error: 'login_required', message: '请先登录' }, 401);
     return ctx.redirect(`/login?next=${encodeURIComponent(ctx.url.pathname + ctx.url.search)}`);
   }
   if (!(await recheckAdmin(ctx))) {
@@ -138,10 +138,6 @@ export async function csrfToken(ctx) {
   return await hmacHex(secret(ctx), `csrf:u:${ctx.user?.id || 0}`);
 }
 
-export async function legacyCsrf(ctx) {
-  return await hmacHex(secret(ctx), `csrf:${ctx.sid || 'anon'}:${ctx.user?.id || 0}`);
-}
-
 function sameOrigin(ctx) {
   const raw = ctx.req?.headers?.get?.('origin') || ctx.req?.headers?.get?.('referer') || '';
   if (!raw) return false;
@@ -151,60 +147,27 @@ function sameOrigin(ctx) {
   } catch { return false; }
 }
 
-async function csrfOk(ctx, token) {
-  if (ctx.actionAuth) return true;
-  const t = String(token || '');
-  if (t && await constantTimeEqual(t, await csrfToken(ctx))) return true;
-  if (t && await constantTimeEqual(t, await legacyCsrf(ctx))) return true;
-  if (sameOrigin(ctx)) {
-    console.error('[prism:csrf] token miss, accepted by same-origin', ctx.req?.method, ctx.url?.pathname, ctx.user?.id);
-    return true;
-  }
-  console.error('[prism:csrf] rejected', ctx.req?.method, ctx.url?.pathname, 'token', t ? 'present' : 'none', 'origin', ctx.req?.headers?.get?.('origin') || '', 'user', ctx.user?.id);
+async function csrfOk(ctx) {
+  const raw = ctx.req?.headers?.get?.('origin') || ctx.req?.headers?.get?.('referer') || '';
+  if (!raw) return true;
+  if (sameOrigin(ctx)) return true;
+  console.error('[prism:csrf] rejected cross-origin', ctx.req?.method, ctx.url?.pathname, 'origin', ctx.req?.headers?.get?.('origin') || '', 'referer', ctx.req?.headers?.get?.('referer') || '', 'user', ctx.user?.id);
   return false;
 }
 
-export async function checkCsrf(ctx, token) {
+export async function checkCsrf(ctx) {
   if (!ctx.user) {
     await loadSession(ctx);
     if (!ctx.user) return false;
   }
-  return await csrfOk(ctx, token);
+  return await csrfOk(ctx);
 }
 
-export async function checkPublicCsrf(ctx, token) {
-  return await csrfOk(ctx, token);
-}
-
-export async function actionToken(ctx) {
-  if (!ctx.user || !ctx.sid) return '';
-  const bucket = Math.floor(nowSec() / 3600);
-  return `${bucket}.${ctx.user.id}.${ctx.sid}.${await hmacHex(secret(ctx), `act:${ctx.user.id}:${ctx.sid}:${bucket}`)}`;
-}
-
-export async function restoreAction(ctx, token) {
-  const t = String(token || '');
-  if (!t) return false;
-  const parts = t.split('.');
-  if (parts.length !== 4) return false;
-  const [bucket, uid, sid, mac] = parts;
-  const now = Math.floor(nowSec() / 3600);
-  if (![now, now - 1].includes(Number(bucket))) return false;
-  const want = await hmacHex(secret(ctx), `act:${uid}:${sid}:${bucket}`);
-  if (!await constantTimeEqual(mac, want)) return false;
-  try {
-    const row = await ctx.database.get('SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.sid=? AND s.expires_at>? AND u.id=?', [sid, nowSec(), Number(uid)]);
-    if (!row || row.status !== 'active') return false;
-    ctx.sid = sid;
-    ctx.user = row;
-    if (Number(row.id) === 1) ctx.user.role = 'owner';
-    ctx.actionAuth = true;
-    return true;
-  } catch (e) { return false; }
+export async function checkPublicCsrf(ctx) {
+  return await csrfOk(ctx);
 }
 
 export async function recheckAdmin(ctx) {
-  if (ctx.actionAuth && ctx.user) { if (Number(ctx.user.id) === 1) ctx.user.role = 'owner'; return true; }
   if (!ctx.user) { await loadSession(ctx); if (!ctx.user) return false; }
   if (isAdmin(ctx)) return true;
   try {

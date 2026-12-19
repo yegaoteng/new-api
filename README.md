@@ -268,3 +268,14 @@ Auth Login 与 LittleSkin 都是标准 OAuth2 授权码模式：`/auth/login/:pr
 - **旧缓存页面兜底**：为常见 API 路径注册 GET `legacyGetBack`，旧页面若仍以 GET 提交，302 回来源页，不再出现 `not_found` 白屏。
 - 前端正常时仍走 fetch + 动作令牌 + 转圈 + toast，体验不变；脚本失效时功能仍可用，只是整页刷新。
 - 版本标识升到 30。
+
+## CDN 场景：去掉临时令牌，不再循环"页面过期"
+
+站点前面配了 CDN，HTML 被缓存后，页面里的临时令牌（meta/隐藏字段）会过期或串到别的用户；上一版的动作令牌按小时轮转，缓存副本一旧就判 `csrf_invalid`，前端又自动 `location.reload()`，而 reload 仍命中同一份缓存 → 每点一次都弹「页面状态已过期，正在刷新」，永远出不来。身份本身没问题，问题在「把身份/CSRF 绑在缓存页面里」。
+
+- **彻底移除临时令牌**：删掉 `actionToken`/`restoreAction`、`<meta name="action-token">`、隐藏 `action_token` 字段、`x-prism-action` 头与片段刷新逻辑。身份一律由入口 `loadSession()` 从 `SameSite=Lax` 的 `HttpOnly` 会话 Cookie 恢复；Cookie 每次请求都由浏览器携带，不受 CDN 缓存影响。
+- **CSRF 改为纯来源校验**：`csrfOk` 只看 `Origin`/`Referer` 与 `BASE_URL` 是否同协议同主机；跨站立即拒绝并打 `[prism:csrf] rejected cross-origin`。没有来源头时放行（由 `SameSite=Lax` + 业务侧 60s 冷却/验证码兜底）。页面里残留的 `_csrf` / `meta csrf` 仅为兼容字段，**不再参与任何判定**，缓存多久都无所谓。
+- **去掉过期刷新死循环**：删掉 `location.reload()` 与「页面过期 / 正在刷新」全部文案；失败只显示具体原因，真正未登录才跳 `/login`。
+- **不让 CDN 缓存用户态 HTML**：`finalize()` 对 `text/html` 响应强制 `Cache-Control: private, no-store, no-cache, must-revalidate`、`CDN-Cache-Control: no-store`、`Cloudflare-CDN-Cache-Control: no-store`、`Vary: Cookie`，避免头像/邮件/头衔/通知数被缓存串号。`/assets/skinview3d.js` 的长缓存不受影响。
+- 表单 POST 化 + 原生提交降级通道、旧缓存 GET 兜底保持不变（那两项是独立的正确修复）。
+- 版本标识升到 31。

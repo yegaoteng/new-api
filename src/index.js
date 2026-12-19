@@ -1,6 +1,6 @@
 import { Router, createCtx, finalize } from './core.js';
 import { siteSettings } from './db.js';
-import { loadSession, requireLogin, requireAdmin, begin, callback, logout, restoreAction, actionToken } from './oauth.js';
+import { loadSession, requireLogin, requireAdmin, begin, callback, logout } from './oauth.js';
 import * as pages from './pages.js';
 import * as api from './api.js';
 import * as admin from './admin.js';
@@ -126,11 +126,6 @@ export default {
           ctx.native = true;
         } catch (e) { console.error('[prism:native] body parse failed', e?.message); }
       }
-      const act = req.headers.get('x-prism-action') || ctx.nativeBody?.action_token;
-      if (act) {
-        const ok = await restoreAction(ctx, act);
-        console.error('[prism:action]', ok ? 'restored' : 'rejected', ctx.url.pathname, ctx.user?.id, ctx.user?.role, ctx.native ? 'native' : 'fetch');
-      }
       ctx.database.configure(await ctx.database.controlMode());
       ctx.settings = await siteSettings(ctx);
       let res = await r.handle(ctx);
@@ -166,15 +161,15 @@ function apiNormalize(ctx, res) {
   if (ctx.native) return res;
   if (typeof res === 'string' || !res || typeof res.headers?.get !== 'function') {
     console.error('[prism:api:normalize] non-response', ctx.req.method, ctx.url.pathname, ctx.user?.id, typeof res);
-    return ctx.json({ ok: false, error: 'permission_denied', message: '提交未通过，请刷新页面后重试' }, 403);
+    return ctx.json({ ok: false, error: 'permission_denied', message: '提交未通过，请重试' }, 403);
   }
   const loc = res.headers.get('location') || '';
-  if (loc.includes('/login')) return ctx.json({ ok: false, error: 'login_required', message: '页面状态已过期，请刷新页面后重试' }, 401);
-  if (res.status >= 300 && res.status < 400) return ctx.json({ ok: false, error: 'login_required', message: '页面状态已过期，请刷新页面后重试' }, 401);
+  if (loc.includes('/login')) return ctx.json({ ok: false, error: 'login_required', message: '请先登录' }, 401);
+  if (res.status >= 300 && res.status < 400) return ctx.json({ ok: false, error: 'login_required', message: '请先登录' }, 401);
   const ct = res.headers.get('content-type') || '';
   if (!ct.includes('json')) {
     console.error('[prism:api:normalize] non-json', ctx.req.method, ctx.url.pathname, res.status, ct, ctx.user?.id);
-    return ctx.json({ ok: false, error: 'permission_denied', message: '提交未通过，请刷新页面后重试' }, res.status >= 500 ? 500 : 403);
+    return ctx.json({ ok: false, error: 'permission_denied', message: '提交未通过，请重试' }, res.status >= 500 ? 500 : 403);
   }
   return res;
 }

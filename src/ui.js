@@ -1,5 +1,5 @@
 import { esc, fmtSize, timeAgo, jparse } from './core.js';
-import { csrfToken, isAdmin, isOwner, actionToken } from './oauth.js';
+import { csrfToken, isAdmin, isOwner } from './oauth.js';
 import { LOGO } from './logo.js';
 
 const CSS = `
@@ -248,9 +248,8 @@ const JS = `
 (function(){
 var d=document,r=document.documentElement,view=d.getElementById('view'),crumb=d.querySelector('.crumb');
 function csrf(){return (d.querySelector('meta[name=csrf]')||{}).content||'';}
-function actTok(){return (d.querySelector('meta[name=action-token]')||{}).content||'';}
 var toastTimer=0;
-var ERRMAP={login_required:'页面状态已过期，请刷新页面后重试',csrf_invalid:'页面已过期，正在刷新',permission_denied:'提交未通过，请刷新页面后重试',already_handled:'该举报已被其他管理处理',already_reported:'您已举报过该内容',title_locked:'头衔未解锁',cooldown:'发送过于频繁',target_not_found:'目标不存在',not_found:'内容不存在',missing_fields:'信息不完整',forbidden:'提交未通过，请刷新页面后重试'};
+var ERRMAP={login_required:'请先登录',csrf_invalid:'提交未通过，请重试',permission_denied:'提交未通过，请重试',already_handled:'该举报已被其他管理处理',already_reported:'您已举报过该内容',title_locked:'头衔未解锁',cooldown:'发送过于频繁',target_not_found:'目标不存在',not_found:'内容不存在',missing_fields:'信息不完整',forbidden:'提交未通过，请重试'};
 function errmsg(j){return (j&&j.message)||ERRMAP[j&&j.error]||(j&&j.error)||'操作未完成';}
 function toast(m){var e=d.querySelector('.toast');if(!e)return;clearTimeout(toastTimer);
 e.textContent=String(m||'');var bar=d.createElement('i');bar.className='tbar';e.appendChild(bar);
@@ -279,7 +278,6 @@ fetch(url,{headers:{'x-prism-frag':'1'}}).then(function(res){return res.text().t
 view.innerHTML=o.t;observeSkins();requestAnimationFrame(observeSkins);
 var ti=o.res.headers.get('x-prism-title');if(ti&&crumb)crumb.innerHTML=decodeURIComponent(ti);
 var tc=o.res.headers.get('x-prism-csrf');if(tc){var mt=d.querySelector('meta[name=csrf]');if(mt)mt.content=tc;}
-var ta=o.res.headers.get('x-prism-action');if(ta){var ma=d.querySelector('meta[name=action-token]');if(ma)ma.content=ta;}
 if(push!==false)history.pushState({},'',url);
 setActive(url);scrollTo({top:0,behavior:'auto'});
 }).catch(function(){location.href=url;}).then(function(){
@@ -388,13 +386,13 @@ var form=ev.target.closest('[data-json-form]');if(!form)return;
 ev.preventDefault();
 var btn=form.querySelector('[type=submit]');
 if(btn&&btn.disabled)return;
-var o={};new FormData(form).forEach(function(v,k){o[k]=v;});o.action_token=actTok();
+var o={};new FormData(form).forEach(function(v,k){o[k]=v;});
 var done=spinOn(btn);
 var isHandle=String(form.action||'').indexOf('/api/reports/')>=0&&String(form.action||'').indexOf('/handle')>=0;
 var isReport=String(form.action||'').indexOf('/api/reports')>=0;
 var handleBack=String(location.pathname).indexOf('/admin')===0?'/admin/reports':(String(location.pathname).indexOf('/manage')===0?'/manage/reports':(location.pathname+location.search));
 function ignoreHandle(){done();nav(handleBack);}
-fetch(form.action,{method:'POST',redirect:'manual',headers:{'content-type':'application/json','accept':'application/json','x-prism-api':'1','x-prism-action':actTok(),'x-csrf-token':csrf()},body:JSON.stringify(o)})
+fetch(form.action,{method:'POST',redirect:'manual',headers:{'content-type':'application/json','accept':'application/json','x-prism-api':'1','x-csrf-token':csrf()},body:JSON.stringify(o)})
 .then(function(x){
 if(x.type==='opaqueredirect'||x.status===0||(x.status>=300&&x.status<400)||(x.redirected&&String(x.url||'').indexOf('/login')>=0)){toast('会话已过期，请重新登录');setTimeout(function(){location.href='/login?next='+encodeURIComponent(location.pathname);},900);done();return null;}
 return x.text().then(function(t){try{return JSON.parse(t);}catch(e){return {ok:false,error:x.status===401?'login_required':(x.status>=500?'server_error':'permission_denied'),silent:true};}});})
@@ -403,7 +401,7 @@ if(!j){return;}
 if(!j.ok){
 if(j.silent){ignoreHandle();return;}
 if(j.error==='server_error'&&j.detail){toast('服务器内部错误：'+j.detail);done();return;}
-if(j.error==='csrf_invalid'||j.error==='login_required'||j.error==='permission_denied'||j.error==='forbidden'){toast('页面状态已过期，正在刷新');done();setTimeout(function(){location.reload();},700);return;}
+if(j.error==='login_required'){toast('请先登录');done();setTimeout(function(){location.href='/login?next='+encodeURIComponent(location.pathname);},800);return;}
 toast(errmsg(j));done();if(!form.hasAttribute('data-json-stay'))nav(handleBack);return;}
 if(isHandle){toast('已处理：'+(j.label||'驳回'));}
 else if(String(form.action||'').indexOf('/api/reports')>=0){toast('举报已提交');}
@@ -513,7 +511,7 @@ try{o.v.setSize(w,h);}catch(e){}
 loadSkinLib(0);addEventListener('load',function(){if(skinReady)observeSkins();});
 
 function spinOn(btn){if(!btn)return function(){};var old=btn.innerHTML;btn.disabled=true;btn.innerHTML='<i class="btnspin"></i>';return function(text){btn.disabled=false;btn.innerHTML=text===undefined?old:String(text);};}
-function apiPost(url,data){return fetch(url,{method:'POST',headers:{'content-type':'application/json','accept':'application/json','x-prism-api':'1','x-prism-action':actTok(),'x-csrf-token':csrf()},body:JSON.stringify(Object.assign({},data||{},{action_token:actTok()}))}).then(function(x){return x.text().then(function(t){try{return JSON.parse(t);}catch(e){return {ok:false};}});});}
+function apiPost(url,data){return fetch(url,{method:'POST',headers:{'content-type':'application/json','accept':'application/json','x-prism-api':'1','x-csrf-token':csrf()},body:JSON.stringify(data||{})}).then(function(x){return x.text().then(function(t){try{return JSON.parse(t);}catch(e){return {ok:false};}});});}
 var mailBtn=d.querySelector('[data-mail-toggle]'),mailPop=d.getElementById('mailpop');
 function ago(t){var s=Math.max(0,Math.floor(Date.now()/1000)-Number(t||0));if(s<60)return s+' 秒前';if(s<3600)return Math.floor(s/60)+' 分钟前';if(s<86400)return Math.floor(s/3600)+' 小时前';if(s<2592000)return Math.floor(s/86400)+' 天前';return Math.floor(s/2592000)+' 个月前';}
 function closeMail(){if(mailPop)mailPop.hidden=true;}
@@ -721,10 +719,10 @@ export async function layout(ctx, o = {}) {
   const mailPop = `<div class="mailpop" id="mailpop" hidden><div class="mailpop-h">站内邮件<span data-mail-count>${unread ? unread + ' 条未读' : '已读完'}</span></div><div class="mailpop-list" id="mailpop-list">${mailItems}</div>${user ? '<button class="mailpop-foot" type="button" data-mail-all>查看全部邮件</button>' : ''}</div>`;
   if (ctx.frag) {
     ctx.headers.set('x-prism-title', encodeURIComponent(crumb));
-    if (ctx.user) { ctx.headers.set('x-prism-csrf', await csrfToken(ctx)); ctx.headers.set('x-prism-action', await actionToken(ctx)); }
+    if (ctx.user) { ctx.headers.set('x-prism-csrf', await csrfToken(ctx)); }
     return `<div class="view-in">${body}</div>`;
   }
-  return `<!doctype html><html lang="zh-CN" data-theme="dark" data-drawer="open"${palAttr} data-whitelist="${esc(wl)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf" content="${csrf}"><meta name="prism-ver" content="30"><meta name="action-token" content="${esc(await actionToken(ctx))}"><link rel="icon" href="${LOGO}"><title>${esc(o.title || s.site_name || 'xfan mc')}</title><style>${CSS}</style><script>${HEAD_INIT}</script></head><body>
+  return `<!doctype html><html lang="zh-CN" data-theme="dark" data-drawer="open"${palAttr} data-whitelist="${esc(wl)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf" content="${csrf}"><meta name="prism-ver" content="31"><link rel="icon" href="${LOGO}"><title>${esc(o.title || s.site_name || 'xfan mc')}</title><style>${CSS}</style><script>${HEAD_INIT}</script></head><body>
 <canvas id="prism-bg"></canvas><div class="drawer-scrim"></div>
 <aside class="sidebar"><a class="logo" href="/"><img class="logoimg" src="${LOGO}" alt=""><span>${esc(s.site_name || 'xfan mc')}</span></a><div class="group">导航</div>${navHtml}${staffNav}<div class="drawer-status">正在切换页面…</div><button class="foot" type="button" data-egg-btn>by xfan</button></aside>
 <div class="main"><header class="topbar"><div class="lead"><button class="btn btn-sm btn-ghost navicon" data-drawer-toggle title="展开/收起侧栏"><i></i></button></div><div class="crumb">${esc(crumb)}</div><div class="actions">${mail}<button class="btn btn-sm btn-ghost themeicon" data-theme-toggle title="切换亮暗色"><i></i></button>${account}</div></header>
