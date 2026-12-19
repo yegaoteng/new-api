@@ -256,3 +256,15 @@ Auth Login 与 LittleSkin 都是标准 OAuth2 授权码模式：`/auth/login/:pr
 - `csrfOk`、`gate`、`recheckAdmin` 对 `actionAuth` 直接放行；令牌本身即 CSRF 防护，跨站拿不到令牌。
 - 去掉所有「权限不足 / 请重新登录」类文案，统一改为「页面状态已过期，正在刷新」并自动 `location.reload()`；登录失败、操作未完成不再作为最终提示。
 - 版本标识升到 29。
+
+## 根因终局：表单曾是默认 GET，脚本失效就跳到 API 显示 JSON
+
+用户截图地址栏 `comm.ffurry.cc.cd/api/repor...`、页面只有 `{"ok":false,"error":"not_found"}`，证明浏览器**直接导航到了 API 路径**。全量检查发现所有 15 个 `<form action="/api/..." data-json-form>` 都没有 `method="post"`（默认 GET），只靠内联脚本的 `submit` 监听 + `preventDefault()` 拦截；一旦脚本没执行/被缓存，点按钮就原生 GET 提交到 `/api/reports?...`，POST 路由不匹配 → `not_found` JSON 白屏。此前几轮围绕权限、CSRF、动作令牌的加固都不是这个根因。
+
+- **所有 API 表单加 `method="post"`**，并注入 `_csrf` 与 `action_token` 隐藏字段。
+- **后端双通道原生降级**：入口识别「POST + urlencoded + 无 `x-prism-api` / 无 accept json」为 `ctx.native`，用 `req.formData()` 只读一次 body 缓存到 `ctx.nativeBody`，`readBody()` 直接复用，避免 body 被消费两次；从 body 里的 `action_token` 走 `restoreAction()` 恢复身份。
+- `nativeFinish()`：脚本挂掉时后端照常执行操作，把 JSON 结果转成 302 回来源页（优先 `j.url`，其次 `Referer`，再按 pathname 推断 `/admin/reports`、`/manage/reports`、`/`）；原本就是 302 的响应（如审核通过回 `/manage/review`）原样保留，不破坏业务跳转。失败带 `msg=` 查询参数。
+- `apiNormalize` / `apiScope` 对 `ctx.native` 跳过，避免把降级 302 又转成 401 JSON。
+- **旧缓存页面兜底**：为常见 API 路径注册 GET `legacyGetBack`，旧页面若仍以 GET 提交，302 回来源页，不再出现 `not_found` 白屏。
+- 前端正常时仍走 fetch + 动作令牌 + 转圈 + toast，体验不变；脚本失效时功能仍可用，只是整页刷新。
+- 版本标识升到 30。

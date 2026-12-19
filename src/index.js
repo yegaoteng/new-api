@@ -97,16 +97,39 @@ r.get('/admin', guard(admin.adminPage, 'admin'));
 r.get('/admin/:section', guard(admin.adminPage, 'admin'));
 r.post('/admin/action/:name', admin.adminAction);
 
+function legacyGetBack(ctx) {
+  const ref = ctx.req.headers.get('referer') || '';
+  let back = '/';
+  try {
+    const u = new URL(ref);
+    if (u.host === new URL(ctx.env.BASE_URL || 'https://localhost').host) back = u.pathname + u.search;
+  } catch {}
+  if (!back.startsWith('/') || back.startsWith('//')) back = '/';
+  console.error('[prism:legacy-get]', ctx.url.pathname, '->', back);
+  ctx.native = true;
+  return ctx.redirect(back);
+}
+for (const p of ['/api/reports', '/api/reports/:id/handle', '/api/forum/posts', '/api/forum/comments', '/api/mods', '/api/skins', '/api/me/profile', '/api/auth/login', '/api/auth/register', '/api/auth/reset', '/api/external/import']) r.get(p, legacyGetBack);
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     const ctx = createCtx(req, env, url);
     try {
       await loadSession(ctx);
-      const act = req.headers.get('x-prism-action');
+      const isNative = req.method === 'POST' && (req.headers.get('content-type') || '').includes('application/x-www-form-urlencoded') && !req.headers.get('x-prism-api') && !(req.headers.get('accept') || '').includes('application/json');
+      if (isNative) {
+        try {
+          const fd = await req.formData();
+          ctx.nativeBody = {};
+          for (const [k, v] of fd) ctx.nativeBody[k] = String(v);
+          ctx.native = true;
+        } catch (e) { console.error('[prism:native] body parse failed', e?.message); }
+      }
+      const act = req.headers.get('x-prism-action') || ctx.nativeBody?.action_token;
       if (act) {
         const ok = await restoreAction(ctx, act);
-        console.error('[prism:action]', ok ? 'restored' : 'rejected', ctx.url.pathname, ctx.user?.id, ctx.user?.role);
+        console.error('[prism:action]', ok ? 'restored' : 'rejected', ctx.url.pathname, ctx.user?.id, ctx.user?.role, ctx.native ? 'native' : 'fetch');
       }
       ctx.database.configure(await ctx.database.controlMode());
       ctx.settings = await siteSettings(ctx);
@@ -115,6 +138,7 @@ export default {
         ? ctx.json({ ok: false, error: 'not_found' }, 404)
         : await pages.notFound(ctx);
       if (apiScope(ctx)) res = apiNormalize(ctx, res);
+      if (ctx.native) res = await nativeFinish(ctx, res);
       if (typeof res === 'string') res = ctx.html(res, ctx.status || 200);
       return finalize(res, ctx);
     } catch (e) {
@@ -139,6 +163,7 @@ function apiWrap(fn) {
 }
 
 function apiNormalize(ctx, res) {
+  if (ctx.native) return res;
   if (typeof res === 'string' || !res || typeof res.headers?.get !== 'function') {
     console.error('[prism:api:normalize] non-response', ctx.req.method, ctx.url.pathname, ctx.user?.id, typeof res);
     return ctx.json({ ok: false, error: 'permission_denied', message: '提交未通过，请刷新页面后重试' }, 403);
@@ -155,5 +180,30 @@ function apiNormalize(ctx, res) {
 }
 
 function apiScope(ctx) {
+  if (ctx.native) return false;
   return ctx.url.pathname.startsWith('/api/') || ctx.req.headers.get('x-prism-api') === '1' || (ctx.req.headers.get('accept') || '').includes('application/json');
+}
+
+async function nativeFinish(ctx, res) {
+  if (res && res.status >= 300 && res.status < 400) return res;
+  const ref = ctx.req.headers.get('referer') || '';
+  let back = ctx.nativeBody?.next || '/';
+  try {
+    const u = new URL(ref);
+    if (u.host === new URL(ctx.env.BASE_URL || 'https://localhost').host) back = u.pathname + u.search;
+  } catch {}
+  if (back === '/' || !back.startsWith('/') || back.startsWith('//')) {
+    const pn = ctx.url.pathname;
+    back = pn.startsWith('/admin/') ? '/admin/reports' : pn.startsWith('/manage/') ? '/manage/reports' : '/';
+  }
+  let msg = '';
+  try {
+    if (res && typeof res.clone === 'function' && (res.headers.get('content-type') || '').includes('json')) {
+      const j = JSON.parse(await res.clone().text().catch(() => '{}'));
+      msg = j.ok ? '' : (j.message || j.error || '操作未完成');
+      if (j.ok && j.url && String(j.url).startsWith('/') && !String(j.url).startsWith('//')) back = String(j.url);
+    }
+  } catch {}
+  console.error('[prism:native] finish', ctx.url.pathname, res?.status, msg || 'ok', '->', back);
+  return ctx.redirect(back + (msg ? (back.includes('?') ? '&' : '?') + 'msg=' + encodeURIComponent(msg) : ''));
 }

@@ -8,7 +8,7 @@ import { loginErrorText, isAdmin, isOwner } from './oauth.js';
 import { titleHtml } from './appearance.js';
 import { authForms } from './auth.js';
 import { banHint } from './moderation.js';
-import { csrfToken } from './oauth.js';
+import { csrfToken, actionToken } from './oauth.js';
 
 function cut(s, n) {
   const t = String(s || '').replace(/\s+/g, ' ');
@@ -55,8 +55,8 @@ async function reportBox(ctx, kind, targetId) {
   if (!ctx.user) return '';
   const reasons = ['侮辱他人', '侵权', '垃圾广告', '恶意引战', '色情低俗', '诈骗或虚假信息', '其他'];
   const chips = reasons.map((r, i) => `<button class="btn btn-sm rreasonchip ${i === 0 ? 'on' : ''}" type="button" data-report-reason="${esc(r)}" aria-pressed="${i === 0}"><i class="rcheck"></i>${esc(r)}</button>`).join('');
-  return `<details class="fold reportfold"><summary>举报</summary><div class="foldbody"><form action="/api/reports" data-json-form data-json-stay>
-<input type="hidden" name="_csrf" value="${esc(await csrfToken(ctx))}"><input type="hidden" name="kind" value="${kind}"><input type="hidden" name="target_id" value="${Number(targetId)}">
+  return `<details class="fold reportfold"><summary>举报</summary><div class="foldbody"><form method="post" action="/api/reports" data-json-form data-json-stay><input type="hidden" name="_csrf" value="${esc(await csrfToken(ctx))}"><input type="hidden" name="action_token" value="${esc(await actionToken(ctx))}">
+<input type="hidden" name="kind" value="${kind}"><input type="hidden" name="target_id" value="${Number(targetId)}">
 <input type="hidden" name="reason" value="${esc(reasons[0])}">
 <div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:10px">${chips}</div>
 <textarea name="other_reason" data-report-other hidden minlength="4" maxlength="500" placeholder="填写理由" style="width:100%;min-height:80px"></textarea>
@@ -141,7 +141,7 @@ export async function registerPage(ctx) {
 }
 
 export async function forgotPage(ctx) {
-  const body = `<div class="panel" style="max-width:520px;margin:20px auto"><h2 style="margin-top:0">忘记密码</h2><form class="authform" action="/api/auth/reset" data-json-form>
+  const body = `<div class="panel" style="max-width:520px;margin:20px auto"><h2 style="margin-top:0">忘记密码</h2><form method="post" class="authform" action="/api/auth/reset" data-json-form><input type="hidden" name="_csrf" value="${esc(await csrfToken(ctx))}"><input type="hidden" name="action_token" value="${esc(await actionToken(ctx))}">
 <input type="hidden" name="_csrf" value="${esc(await csrfToken(ctx))}">
 ${field({ label: '用户名或邮箱', name: 'account', required: true })}
 <div class="field"><label>邮箱验证码</label><div class="row" style="gap:8px;flex-wrap:nowrap"><input name="code" required inputmode="numeric" maxlength="6" style="flex:1;min-width:0"><button class="btn btn-sm" type="button" data-send-code="reset">获取验证码</button></div></div>
@@ -161,7 +161,7 @@ export async function mePage(ctx) {
   const role = isOwner(ctx) ? '站长' : u.role === 'admin' ? '管理员' : '成员';
   const body = `<div class="row" style="margin-bottom:22px"><span class="avatar" style="width:58px;height:58px;font-size:22px">${u.avatar ? `<img class="avatar" src="${esc(u.avatar)}" width="58" height="58" alt="">` : esc(String(u.username).slice(0, 1).toUpperCase())}</span><div><h2 style="margin:0">${esc(u.username)} ${titleHtml(u, u.id)}</h2><div class="muted small">${esc(u.email || '')} · ${srcLabel(u.provider)} · ${esc(role)} · 加入于 ${timeAgo(u.created_at)}</div></div></div>
 <div class="row" style="margin-bottom:20px">${isOwner(ctx) ? '<a class="btn btn-sm btn-ghost" href="/admin">后台</a>' : ''}<form method="post" action="/auth/logout" style="margin:0"><button class="btn btn-sm btn-ghost" data-no-spa type="submit">退出登录</button></form></div>
-<details class="fold profilefold"><summary>修改个人资料</summary><div class="foldbody"><form action="/api/me/profile" data-json-form>
+<details class="fold profilefold"><summary>修改个人资料</summary><div class="foldbody"><form method="post" action="/api/me/profile" data-json-form><input type="hidden" name="_csrf" value="${esc(await csrfToken(ctx))}"><input type="hidden" name="action_token" value="${esc(await actionToken(ctx))}">
 <input type="hidden" name="_csrf" value="${esc(await csrfToken(ctx))}">
 <div class="field"><label>用户名</label><input name="username" value="${esc(u.username)}" ${u.provider !== 'local' ? 'disabled' : ''}></div>
 ${u.provider === 'local' ? `<div class="grid g2"><div class="field"><label>当前密码</label><input type="password" name="current_password" autocomplete="current-password"></div><div class="field"><label>新密码</label><input type="password" name="password" autocomplete="new-password"></div><div class="field"><label>确认密码</label><input type="password" name="confirm" autocomplete="new-password"></div></div>` : ''}
@@ -188,7 +188,7 @@ export async function forumIndex(ctx) {
 
 export async function forumNew(ctx) {
   const cats = await categories(ctx, 'forum');
-  const body = `<div style="max-width:820px"><h1>发布帖子</h1>${banHint(ctx)}<form class="panel" action="/api/forum/posts" data-json-form>
+  const body = `<div style="max-width:820px"><h1>发布帖子</h1>${banHint(ctx)}<form method="post" class="panel" action="/api/forum/posts" data-json-form><input type="hidden" name="_csrf" value="${esc(await csrfToken(ctx))}"><input type="hidden" name="action_token" value="${esc(await actionToken(ctx))}">
 ${field({ label: '标题', name: 'title', required: true, placeholder: '一句话说清主题' })}
 ${field({ label: '板块', name: 'category_id', options: [['', '未分类'], ...cats.map(c => [c.id, c.name])] })}
 ${field({ label: '正文', name: 'content', textarea: true, required: true })}
@@ -209,8 +209,8 @@ export async function forumDetail(ctx) {
   const cs = await ctx.database.all('SELECT c.* FROM comments c WHERE c.post_id=? AND c.status=? ORDER BY c.created_at ASC', [id, 'published']);
   const mine = !!ctx.user && (ctx.user.id === p.user_id || isAdmin(ctx));
   const replyBtn = ctx.user && !p.locked ? `<button class="btn btn-sm btn-primary" type="button" data-reply-open>写下回复</button>` : '';
-  const replyForm = ctx.user && !p.locked ? `<div class="replybox" data-reply-box hidden><form class="panel" action="/api/forum/comments" data-json-form><input type="hidden" name="post_id" value="${p.id}">${field({ label: '写下回复', name: 'content', textarea: true, required: true })}<button class="btn btn-primary btn-sm" type="submit">回复</button></form></div>` : '';
-  const ownerActions = mine ? `<div class="row" style="margin-top:14px"><a class="btn btn-sm" href="/forum/${p.id}/edit">编辑帖子</a><form action="/api/forum/posts/${p.id}/delete" data-json-form data-confirm="确定删除这篇帖子？"><button class="btn btn-sm btn-danger" type="submit">删除帖子</button></form></div>` : '';
+  const replyForm = ctx.user && !p.locked ? `<div class="replybox" data-reply-box hidden><form method="post" class="panel" action="/api/forum/comments" data-json-form><input type="hidden" name="_csrf" value="${esc(await csrfToken(ctx))}"><input type="hidden" name="action_token" value="${esc(await actionToken(ctx))}"><input type="hidden" name="post_id" value="${p.id}">${field({ label: '写下回复', name: 'content', textarea: true, required: true })}<button class="btn btn-primary btn-sm" type="submit">回复</button></form></div>` : '';
+  const ownerActions = mine ? `<div class="row" style="margin-top:14px"><a class="btn btn-sm" href="/forum/${p.id}/edit">编辑帖子</a><form method="post" action="/api/forum/posts/${p.id}/delete" data-json-form data-confirm="确定删除这篇帖子？"><input type="hidden" name="_csrf" value="${esc(await csrfToken(ctx))}"><input type="hidden" name="action_token" value="${esc(await actionToken(ctx))}"><button class="btn btn-sm btn-danger" type="submit">删除帖子</button></form></div>` : '';
   const reportHtml = await reportBox(ctx, 'post', p.id);
   const body = `<div class="split"><div>
 <div class="panel"><div class="between" style="margin-bottom:12px"><div class="row">${p.cat_name ? badge(p.cat_name, 'b') : ''}${avatarHtml(p, 28)}<span class="tiny muted">${esc(p.username || '匿名')}</span>${roleTag(p)}</div><span class="tiny muted">${timeAgo(p.created_at)} · ${p.views} 浏览</span></div><h1 style="margin:0 0 18px">${esc(p.title)}</h1><div class="mdcontent">${md(p.content)}</div></div>
@@ -226,7 +226,7 @@ export async function forumEdit(ctx) {
   if (!p) return await notFound(ctx);
   if (p.user_id !== ctx.user?.id && !isAdmin(ctx)) return await notFound(ctx);
   const cats = await categories(ctx, 'forum');
-  const body = `<div style="max-width:820px"><h1>编辑帖子</h1><form class="panel" action="/api/forum/posts/${p.id}/edit" data-json-form>
+  const body = `<div style="max-width:820px"><h1>编辑帖子</h1><form method="post" class="panel" action="/api/forum/posts/${p.id}/edit" data-json-form><input type="hidden" name="_csrf" value="${esc(await csrfToken(ctx))}"><input type="hidden" name="action_token" value="${esc(await actionToken(ctx))}">
 ${field({ label: '标题', name: 'title', required: true, value: p.title })}
 ${field({ label: '板块', name: 'category_id', options: [['', '未分类'], ...cats.map(c => [c.id, c.name])], value: p.category_id || '' })}
 ${field({ label: '正文（支持 Markdown）', name: 'content', textarea: true, required: true, value: p.content })}
@@ -239,7 +239,7 @@ export async function modEdit(ctx) {
   if (!m) return await notFound(ctx);
   if (m.user_id !== ctx.user?.id && !isAdmin(ctx)) return await notFound(ctx);
   const cats = await categories(ctx, 'mod');
-  const body = `<div style="max-width:880px"><h1>编辑模组</h1><form class="panel" action="/api/mods/${m.id}/edit" data-json-form>
+  const body = `<div style="max-width:880px"><h1>编辑模组</h1><form method="post" class="panel" action="/api/mods/${m.id}/edit" data-json-form><input type="hidden" name="_csrf" value="${esc(await csrfToken(ctx))}"><input type="hidden" name="action_token" value="${esc(await actionToken(ctx))}">
 ${field({ label: '名称', name: 'title', required: true, value: m.title })}
 ${field({ label: '简介', name: 'summary', value: m.summary })}
 <div class="grid g2"><div>${field({ label: '分类', name: 'category_id', options: [['', '未分类'], ...cats.map(c => [c.id, c.name])], value: m.category_id || '' })}</div><div>${field({ label: '运行环境', name: 'environment', options: [['both', '客户端 + 服务端'], ['client', '仅客户端'], ['server', '仅服务端']], value: m.environment || 'both' })}</div></div>
@@ -309,7 +309,7 @@ export async function modsPublish(ctx) {
   const cats = await categories(ctx, 'mod');
   const [bo, n] = await bucketOptions(ctx, 'mod');
   const body = `<div style="max-width:880px"><div class="row" style="margin-bottom:6px">${titleHtml(ctx.user, ctx.user.id)}</div><h1>发布模组</h1>${n === 0 ? '<div class="notice">尚未配置存储桶，请联系管理员在后台添加。</div>' : ''}
-<form class="panel" action="/api/mods" data-json-form>
+<form method="post" class="panel" action="/api/mods" data-json-form><input type="hidden" name="_csrf" value="${esc(await csrfToken(ctx))}"><input type="hidden" name="action_token" value="${esc(await actionToken(ctx))}">
 <div class="grid g2"><div>${field({ label: '名称', name: 'title', required: true, placeholder: '模组显示名称' })}</div><div>${field({ label: '自定义路径（可选）', name: 'slug', placeholder: '留空自动生成' })}</div></div>
 ${field({ label: '简介', name: 'summary', placeholder: '一句话介绍' })}
 <div class="grid g2"><div>${field({ label: '分类', name: 'category_id', options: [['', '未分类'], ...cats.map(c => [c.id, c.name])] })}</div><div>${field({ label: '运行环境', name: 'environment', options: [['both', '客户端 + 服务端'], ['client', '仅客户端'], ['server', '仅服务端']] })}</div></div>
@@ -402,7 +402,7 @@ export async function modsDetail(ctx) {
 </div></div>
 ${sectionHead('下载')}${versionFolds(normalizeFiles(files, 'local', m.id, m.environment || 'both'))}
 ${m.body ? `${sectionHead('详情')}<div class="panel mdcontent">${md(m.body)}</div>` : ''}
-</div><aside class="sidebox"><div class="muted small">简介</div><p class="muted small" style="margin:8px 0 0">${esc(cut(m.summary || m.body || '暂无项目简介', 220))}</p><div class="muted small" style="margin-top:18px">相关链接</div><div class="hint mono" style="margin-top:8px;word-break:break-all">${esc(m.slug)}</div><div class="hint">外部 ID：${esc(m.external_id || '—')}</div><div class="row" style="margin-top:14px"><a class="btn btn-sm" href="/mods">返回模组库</a>${ctx.user?.id === m.user_id || isAdmin(ctx) ? `<a class="btn btn-sm" href="/mods/${encodeURIComponent(m.slug)}/edit">编辑模组</a><form action="/api/mods/${m.id}/delete" data-json-form data-confirm="确定删除这个模组？"><button class="btn btn-sm btn-danger" type="submit">删除模组</button></form>` : ''}</div>${m.source === 'upload' ? await reportBox(ctx, 'mod', m.id) : ''}</aside></div>`;
+</div><aside class="sidebox"><div class="muted small">简介</div><p class="muted small" style="margin:8px 0 0">${esc(cut(m.summary || m.body || '暂无项目简介', 220))}</p><div class="muted small" style="margin-top:18px">相关链接</div><div class="hint mono" style="margin-top:8px;word-break:break-all">${esc(m.slug)}</div><div class="hint">外部 ID：${esc(m.external_id || '—')}</div><div class="row" style="margin-top:14px"><a class="btn btn-sm" href="/mods">返回模组库</a>${ctx.user?.id === m.user_id || isAdmin(ctx) ? `<a class="btn btn-sm" href="/mods/${encodeURIComponent(m.slug)}/edit">编辑模组</a><form method="post" action="/api/mods/${m.id}/delete" data-json-form data-confirm="确定删除这个模组？"><input type="hidden" name="_csrf" value="${esc(await csrfToken(ctx))}"><input type="hidden" name="action_token" value="${esc(await actionToken(ctx))}"><button class="btn btn-sm btn-danger" type="submit">删除模组</button></form>` : ''}</div>${m.source === 'upload' ? await reportBox(ctx, 'mod', m.id) : ''}</aside></div>`;
   return await page(ctx, { title: m.title, crumb: '模组', activePath: '/mods', body });
 }
 
@@ -414,7 +414,7 @@ export async function externalDetail(ctx) {
   const body = `<div class="split"><div><div class="panel"><div class="row"><div style="width:76px;flex:none"><img class="thumb" style="aspect-ratio:1/1" src="${esc(p.icon || '')}" alt=""></div><div><div class="row">${badge(srcLabel(source), source === 'modrinth' ? 'g' : 'c')}</div><h1 style="margin:8px 0 6px;font-size:22px">${esc(p.title)}</h1><div class="muted small">${esc(cut(p.summary, 200))}</div><div class="tiny muted" style="margin-top:6px">${esc(p.author || '')} · ${fmtNum(p.downloads)} 下载</div></div></div></div>
 <div class="panel" style="margin-top:14px"><h3 style="margin:0 0 12px">项目信息</h3><div class="grid g2"><div><div class="tiny muted">支持的 MC 版本</div><div class="row" style="margin-top:7px">${(p.versions || []).slice(0, 14).map(x => badge(x, 'c')).join('') || badge('见版本列表', 'w')}</div></div><div><div class="tiny muted">加载器 / 核心类型</div><div class="row" style="margin-top:7px">${(p.loaders || []).slice(0, 6).map(x => badge(x, 'b')).join('')}${badge(srcLabel(source), 'b')}</div></div></div></div>
 ${sectionHead('下载 / 版本文件')}${versionFolds(normalizeFiles(files, source, id))}
-</div><aside class="sidebox"><div class="muted small">简介</div><p class="muted small" style="margin:8px 0 0">${esc(cut(p.summary, 240))}</p><div class="muted small" style="margin-top:18px">相关链接</div><a class="hint mono" style="display:block;margin-top:8px;word-break:break-all" data-no-spa href="${esc(source === 'modrinth' ? `https://modrinth.com/mod/${encodeURIComponent(p.slug || id)}` : `https://www.curseforge.com/minecraft/mc-mods/${encodeURIComponent(p.slug || id)}`)}" target="_blank" rel="noopener">项目地址 ↗</a>${isOwner(ctx) ? `<div class="muted small" style="margin-top:18px">导入到本站</div><form action="/api/external/import" data-json-form style="margin-top:12px"><input type="hidden" name="source" value="${esc(source)}"><input type="hidden" name="id" value="${esc(id)}"><button class="btn btn-primary btn-sm" type="submit">导入为发布页</button></form>` : ''}
+</div><aside class="sidebox"><div class="muted small">简介</div><p class="muted small" style="margin:8px 0 0">${esc(cut(p.summary, 240))}</p><div class="muted small" style="margin-top:18px">相关链接</div><a class="hint mono" style="display:block;margin-top:8px;word-break:break-all" data-no-spa href="${esc(source === 'modrinth' ? `https://modrinth.com/mod/${encodeURIComponent(p.slug || id)}` : `https://www.curseforge.com/minecraft/mc-mods/${encodeURIComponent(p.slug || id)}`)}" target="_blank" rel="noopener">项目地址 ↗</a>${isOwner(ctx) ? `<div class="muted small" style="margin-top:18px">导入到本站</div><form method="post" action="/api/external/import" data-json-form style="margin-top:12px"><input type="hidden" name="_csrf" value="${esc(await csrfToken(ctx))}"><input type="hidden" name="action_token" value="${esc(await actionToken(ctx))}"><input type="hidden" name="source" value="${esc(source)}"><input type="hidden" name="id" value="${esc(id)}"><button class="btn btn-primary btn-sm" type="submit">导入为发布页</button></form>` : ''}
 <a class="btn btn-sm" style="margin-top:10px" href="/mods?source=${esc(source)}">返回列表</a></aside></div>`;
   return await page(ctx, { title: p.title, crumb: '模组', activePath: '/mods', body });
 }
@@ -450,7 +450,7 @@ export async function skinsPublish(ctx) {
   const cats = await categories(ctx, 'skin');
   const [bo, n] = await bucketOptions(ctx, 'skin');
   const body = `<div style="max-width:880px"><h1>发布皮肤</h1>${n === 0 ? '<div class="notice">尚未配置存储桶，请联系管理员在后台添加。</div>' : ''}
-<form class="panel" action="/api/skins" data-json-form>
+<form method="post" class="panel" action="/api/skins" data-json-form><input type="hidden" name="_csrf" value="${esc(await csrfToken(ctx))}"><input type="hidden" name="action_token" value="${esc(await actionToken(ctx))}">
 <div class="grid g2"><div>${field({ label: '名称', name: 'title', required: true, placeholder: '皮肤名称' })}</div><div>${field({ label: '自定义路径（可选）', name: 'slug', placeholder: '留空自动生成' })}</div></div>
 ${field({ label: '描述', name: 'description' })}
 <div class="grid g2"><div>${field({ label: '分类', name: 'category_id', options: [['', '未分类'], ...cats.map(c => [c.id, c.name])] })}</div><div>${field({ label: '模型', name: 'variant', options: [['classic', '经典'], ['slim', '纤细']] })}</div></div>

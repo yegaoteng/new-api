@@ -1,5 +1,5 @@
 import { readBody, esc, nowSec, timeAgo } from './core.js';
-import { checkCsrf, csrfToken, isAdmin, isOwner, requireAdmin, loadSession, recheckAdmin } from './oauth.js';
+import { checkCsrf, csrfToken, isAdmin, isOwner, requireAdmin, loadSession, recheckAdmin, actionToken } from './oauth.js';
 import { audit } from './db.js';
 import { adminLayout, layout, badge, empty, sectionHead } from './ui.js';
 import { pushNotice } from './auth.js';
@@ -179,7 +179,7 @@ async function targetUserId(ctx, r) {
   return t?.user_id || null;
 }
 
-function reportCard(x, csrf, selfHandler) {
+function reportCard(x, csrf, act, selfHandler) {
   const done = x.status === 'handled';
   const reason = `<span class="rreason ${done ? 'struck' : ''}">${esc(x.reason)}</span>`;
   const meta = `<div class="tiny muted">${esc(x.kind === 'post' ? '帖子' : '模组')} · ${esc(x.target_username)} · 「${esc(x.target_title)}」 · ${timeAgo(x.created_at)}</div>`;
@@ -191,7 +191,7 @@ function reportCard(x, csrf, selfHandler) {
     const extra = a === 'delete_ban'
       ? `<input type="number" name="value" value="1" min="1" max="9999" style="width:58px;padding:5px 7px"><select name="unit" style="width:78px;padding:5px 7px">${opts}</select>`
       : '';
-    return `<form action="/api/reports/${x.id}/handle" data-json-form class="row ${a === 'delete_ban' ? 'banform' : ''}" style="gap:6px"><input type="hidden" name="_csrf" value="${esc(csrf)}"><input type="hidden" name="action" value="${a}"><input type="hidden" name="id" value="${x.id}">${extra}<button class="btn btn-sm ${a === 'reject' ? '' : 'btn-danger'}" type="submit" ${a === 'reject' ? '' : 'data-confirm="确定处理该举报？"'}>${l}</button></form>`;
+    return `<form method="post" action="/api/reports/${x.id}/handle" data-json-form class="row ${a === 'delete_ban' ? 'banform' : ''}" style="gap:6px"><input type="hidden" name="_csrf" value="${esc(csrf)}"><input type="hidden" name="action_token" value="${esc(act)}"><input type="hidden" name="action" value="${a}"><input type="hidden" name="id" value="${x.id}">${extra}<button class="btn btn-sm ${a === 'reject' ? '' : 'btn-danger'}" type="submit" ${a === 'reject' ? '' : 'data-confirm="确定处理该举报？"'}>${l}</button></form>`;
   }).join('');
   return `<details class="fold repcard" open><summary><span class="chip w">待处理</span><b class="rtitle">#${x.id}</b>${reason}<span class="tiny muted" style="margin-left:auto">${timeAgo(x.created_at)}</span></summary><div class="foldbody">${meta}<div class="repacts">${forms}</div></div></details>`;
 }
@@ -199,9 +199,10 @@ function reportCard(x, csrf, selfHandler) {
 export async function reportsView(ctx, csrf) {
   const rows = await ctx.database.all('SELECT * FROM reports ORDER BY CASE WHEN status=\'pending\' THEN 0 ELSE 1 END, id DESC LIMIT 200');
   const pending = rows.filter(r => r.status === 'pending').length;
+  const act = await actionToken(ctx);
   return `<h1 style="margin-top:0">举报处理 <span class="chip w">${pending} 待处理</span></h1>
 
-<div class="list">${rows.length ? rows.map(r => reportCard(r, csrf, r.handler_id === ctx.user.id)).join('') : empty('暂无举报')}</div>`;
+<div class="list">${rows.length ? rows.map(r => reportCard(r, csrf, act, r.handler_id === ctx.user.id)).join('') : empty('暂无举报')}</div>`;
 }
 
 export async function manageUsers(ctx) {

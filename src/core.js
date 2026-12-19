@@ -213,6 +213,7 @@ export function finalize(res, ctx) {
 }
 
 export async function readBody(ctx) {
+  if (ctx.nativeBody) return ctx.nativeBody;
   const ct = ctx.req.headers.get('content-type') || '';
   if (ct.includes('application/json')) return await ctx.req.json().catch(() => ({}));
   if (ct.includes('multipart/form-data') || ct.includes('application/x-www-form-urlencoded')) {
