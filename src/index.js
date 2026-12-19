@@ -45,6 +45,7 @@ r.get('/mods/:slug', pages.modsDetail);
 r.get('/skins', pages.skinsIndex);
 r.get('/skins/publish', guard(pages.skinsPublish));
 r.get('/skins/ls/:name', pages.littleSkinDetail);
+r.get('/skins/:slug/edit', guard(pages.skinsEdit));
 r.get('/skins/:slug', pages.skinsDetail);
 r.get('/d/mod/:fileId', api.downloadMod);
 r.get('/d/cf/:modId/:fileId', api.curseforgeDownload);
@@ -82,6 +83,8 @@ r.post('/api/forum/posts/:id/edit', apiWrap(api.updatePost));
 r.post('/api/forum/posts/:id/delete', apiWrap(api.deletePost));
 r.post('/api/mods/:id/edit', apiWrap(api.updateMod));
 r.post('/api/mods/:id/delete', apiWrap(api.deleteMod));
+r.post('/api/skins/:id/edit', apiWrap(api.updateSkin));
+r.post('/api/skins/:id/delete', apiWrap(api.deleteSkin));
 r.post('/api/skins', apiWrap(api.createSkin));
 r.post('/api/external/import', apiWrap(api.importExternal));
 

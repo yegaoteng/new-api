@@ -104,6 +104,8 @@ CREATE TABLE IF NOT EXISTS skins (
   user_id INTEGER NOT NULL,
   category_id INTEGER,
   variant TEXT NOT NULL DEFAULT 'classic',
+  texture_type TEXT NOT NULL DEFAULT 'skin',
+  elytra INTEGER NOT NULL DEFAULT 0,
   hash TEXT,
   bucket_id INTEGER,
   object_key TEXT,

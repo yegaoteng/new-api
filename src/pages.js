@@ -78,6 +78,7 @@ function postItem(p) {
 
 function skinSources(x, env) {
   const ls = env.LITTLESKIN_API_BASE || 'https://littleskin.cn';
+  if (x.local && x.texture_type === 'cape') return [`/tex/local/${x.id}`, x.direct_url].filter(Boolean);
   if (x.local) return [`/tex/local/${x.id}`, x.direct_url, `/raw/${x.id}.png`].filter(Boolean);
   const t = x.tid || x.name;
   if (x.skinKind === 'cape') return [`/tex/cape/${encodeURIComponent(t)}`, `${ls}/textures/${t}`, `${ls}/cape/${t}`, `https://mcskin.littleservice.cn/textures/${t}`];
@@ -85,20 +86,24 @@ function skinSources(x, env) {
 }
 
 function skinStill(x, env) {
+  if (x.local && x.texture_type === 'cape') return '';
   if (x.local) return x.direct_url || `/tex/local/${x.id}`;
   const t = x.tid || x.name;
   return `/tex/preview/${encodeURIComponent(t)}`;
 }
 
 function skinCard(x, env) {
-  let href = x.local ? `/skins/${encodeURIComponent(x.slug)}` : `/skins/ls/${encodeURIComponent(x.tid || x.name)}`;
-  if (!x.local && x.skinKind === 'cape') href += `?type=cape${x.elytra ? '&elytra=1' : ''}`;
-  const dl = x.local ? `/d/skin/${x.id}` : `/api/littleskin/raw/${encodeURIComponent(x.tid || x.name)}`;
-  const direct = x.local ? (x.direct_url || '') : littleskinUrl(env, 'raw', x.tid || x.name);
+  const href = `/skins/${encodeURIComponent(x.slug)}`;
+  const dl = `/d/skin/${x.id}`;
+  const direct = x.direct_url || '';
   const srcs = skinSources(x, env);
-  const kind = x.skinKind === 'cape' ? 'cape' : 'skin';
-  const back = x.elytra ? 'elytra' : 'cape';
-  return `<div class="card skincard"><a href="${href}" class="skin3d" data-skin-kind="${kind}" data-back-equipment="${back}" data-srcs="${esc(JSON.stringify(srcs))}"><img class="skin3dimg" src="${esc(skinStill(x, env))}" alt="3D 预览" loading="lazy"><span class="skin3dbadge">3D</span></a><h3>${esc(cut(x.title, 22))}</h3><div class="row">${badge(x.local ? (x.variant === 'slim' ? '纤细' : '经典') : (x.skinKind === 'cape' ? (x.elytra ? '鞘翅披风' : '披风') : '推荐'), x.local ? 'b' : 'c')}${x.cat_name ? badge(x.cat_name) : ''}${x.likes ? `<span class="tiny muted">${fmtNum(x.likes)} 赞</span>` : ''}</div><div class="row" style="margin-top:11px"><a class="btn btn-sm btn-primary" data-no-spa href="${esc(dl)}">下载</a><button class="btn btn-sm" data-copy="${esc(direct || '')}">直链</button></div></div>`;
+  const cape = x.texture_type === 'cape';
+  const kind = cape ? 'cape' : 'skin';
+  const back = cape && x.elytra ? 'elytra' : 'cape';
+  const still = cape ? '' : `<img class="skin3dimg" src="${esc(skinStill(x, env))}" alt="3D 预览" loading="lazy">`;
+  const msg = cape ? '<span class="skin3dmsg">3D 加载中…</span>' : '';
+  const tag = cape ? (x.elytra ? '鞘翅披风' : '披风') : (x.variant === 'slim' ? '纤细' : '经典');
+  return `<div class="card skincard"><a href="${href}" class="skin3d" data-skin-kind="${kind}" data-back-equipment="${back}" data-srcs="${esc(JSON.stringify(srcs))}">${still}${msg}<span class="skin3dbadge">3D</span></a><h3>${esc(cut(x.title, 22))}</h3><div class="row">${badge(tag, 'b')}${x.cat_name ? badge(x.cat_name) : ''}</div><div class="row" style="margin-top:11px"><a class="btn btn-sm btn-primary" data-no-spa href="${esc(dl)}">下载</a><button class="btn btn-sm" data-copy="${esc(direct)}">直链</button></div></div>`;
 }
 
 export async function home(ctx) {
@@ -429,26 +434,10 @@ ${sectionHead('下载 / 版本文件')}${versionFolds(normalizeFiles(files, sour
 async function skinItems(ctx) {
   const cat0 = ctx.query.get('category') || '';
   const capeCat = cat0 === 'cape' || cat0 === '披风';
-  const filter = capeCat ? 'cape' : 'skin';
-  const [local, remote] = await Promise.all([
-    skinSearch(ctx, { limit: 40, category: capeCat ? '' : cat0, q: ctx.query.get('q') || '' }),
-    littleskinFeatured(ctx.env, 20, Math.max(1, Number(ctx.query.get('page') || 1)), filter),
-  ]);
-  // 拉取到的皮肤只在本地存元数据，纹理仍从 LittleSkin 实时获取
-  await lsSeed(ctx);
-  const typed = remote.filter(x => (x.type || filter) === filter);
-  await lsStore(ctx, typed);
-  const meta = await lsFallback(ctx, filter, 20);
-  const merged = [...typed, ...meta.filter(m => !typed.some(r => r.tid === m.tid))].slice(0, 20);
-  return [
-    ...local.items.map(x => ({ ...x, local: true })),
-    ...merged.map(f => ({ local: false, tid: f.tid, name: f.name, title: f.name, id: `ls-${f.tid}`, avatar3d: littleskinAvatar3dEnv(ctx.env, f.tid), likes: f.likes, downloads: 0, skinKind: f.type === 'cape' ? 'cape' : 'skin', elytra: !!f.elytra })),
-  ];
-}
-
-function littleskinAvatar3dEnv(env, tid) {
-  const b = env.LITTLESKIN_API_BASE || 'https://littleskin.cn';
-  return `${b}/avatar/${encodeURIComponent(String(tid))}?3d&size=256`;
+  const local = await skinSearch(ctx, { limit: 50, category: capeCat ? '' : cat0, q: ctx.query.get('q') || '' });
+  // 只展示本站用户上传；cape 分类按 texture_type 过滤
+  const rows = capeCat ? local.items.filter(x => x.texture_type === 'cape') : local.items;
+  return rows.map(x => ({ ...x, local: true }));
 }
 
 export async function skinsIndex(ctx) {
@@ -469,7 +458,7 @@ export async function skinsIndex(ctx) {
 <div><label>操作</label><button class="btn btn-primary" type="submit">筛选</button></div></form></details>`;
   const body = `<div class="between" style="margin-bottom:12px"><div><h1 style="margin:0">皮肤库</h1><div class="muted small">${items.length} 个材质</div></div><a class="btn btn-primary btn-sm" href="/skins/publish">发布皮肤</a></div>
 ${searchBar('/skins', q, '搜索皮肤…', { category: cat })}${fold}<div class="tabs">${tabs}</div>
-<div class="grid skingrid">${items.length ? items.map(x => skinCard(x, ctx.env)).join('') : empty('暂时无法获取推荐皮肤，请稍后刷新')}</div>`;
+<div class="grid skingrid">${items.length ? items.map(x => skinCard(x, ctx.env)).join('') : empty('暂无皮肤，来发布第一个吧')}</div>`;
   return await page(ctx, { title: '皮肤', crumb: '皮肤', activePath: '/skins', body });
 }
 
@@ -481,10 +470,30 @@ export async function skinsPublish(ctx) {
 <div class="grid g2"><div>${field({ label: '名称', name: 'title', required: true, placeholder: '皮肤名称' })}</div><div>${field({ label: '自定义路径（可选）', name: 'slug', placeholder: '留空自动生成' })}</div></div>
 ${field({ label: '描述', name: 'description' })}
 <div class="grid g2"><div>${field({ label: '分类', name: 'category_id', options: [['', '未分类'], ...cats.map(c => [c.id, c.name])] })}</div><div>${field({ label: '模型', name: 'variant', options: [['classic', '经典'], ['slim', '纤细']] })}</div></div>
-<div class="field" data-upload="skin"><label>皮肤 PNG（64×64 / 128×128）</label><div class="grid g2"><select name="bucket_id">${bo.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('')}</select><input type="file" accept="image/png,.png"></div><div class="hint" data-upload-status></div><div class="progress"><i></i></div></div>
-<input type="hidden" name="object_key"><input type="hidden" name="bucket_id_hidden"><input type="hidden" name="direct_url"><input type="hidden" name="file_name"><input type="hidden" name="file_size"><input type="hidden" name="sha512"><input type="hidden" name="hash">
+<div class="grid g2"><div class="field"><label>材质类型</label><select name="texture_type" data-skin-type><option value="skin">皮肤</option><option value="cape">披风</option></select></div><div class="field" data-elytra-box hidden><label>鞘翅皮肤</label><label class="dlcheck" style="height:42px;display:flex;align-items:center"><input type="checkbox" name="elytra" value="1"> 有鞘翅披风</label></div></div>
+<div class="field" data-upload="skin"><label data-skin-upload-label>皮肤 PNG（64×64 / 128×128）</label><div class="grid g2"><select name="bucket_id">${bo.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('')}</select><input type="file" accept="image/png,.png"></div><div class="hint" data-upload-status></div><div class="progress"><i></i></div></div>
+<input type="hidden" name="object_key"><input type="hidden" name="bucket_id_hidden"><input type="hidden" name="direct_url"><input type="hidden" name="file_name"><input type="hidden" name="file_size"><input type="hidden" name="sha512"><input type="hidden" name="hash"><input type="hidden" name="png_width"><input type="hidden" name="png_height">
 <button class="btn btn-primary" type="submit">提交发布</button></form></div>`;
   return await page(ctx, { title: '发布皮肤', crumb: '皮肤', activePath: '/skins', body });
+}
+
+export async function skinsEdit(ctx) {
+  const x = await ctx.database.get('SELECT * FROM skins WHERE slug=?', [ctx.params.slug]);
+  if (!x) return await notFound(ctx);
+  if (x.user_id !== ctx.user?.id && !isAdmin(ctx)) return await notFound(ctx);
+  const cats = await categories(ctx, 'skin');
+  const [bo] = await bucketOptions(ctx, 'skin');
+  const cape = x.texture_type === 'cape';
+  const body = `<div style="max-width:880px"><h1>编辑皮肤</h1>
+<form method="post" class="panel" action="/api/skins/${x.id}/edit" data-json-form><input type="hidden" name="_csrf" value="${esc(await csrfToken(ctx))}">
+<div class="grid g2"><div>${field({ label: '名称', name: 'title', required: true, value: x.title })}</div><div>${field({ label: '当前路径', name: 'slug', value: x.slug })}</div></div>
+${field({ label: '描述', name: 'description', value: x.description || '' })}
+<div class="grid g2"><div>${field({ label: '分类', name: 'category_id', options: [['', '未分类'], ...cats.map(c => [c.id, c.name])], value: x.category_id || '' })}</div><div>${field({ label: '模型', name: 'variant', options: [['classic', '经典'], ['slim', '纤细']], value: x.variant || 'classic' })}</div></div>
+<div class="grid g2"><div class="field"><label>材质类型</label><select name="texture_type" data-skin-type><option value="skin" ${cape ? '' : 'selected'}>皮肤</option><option value="cape" ${cape ? 'selected' : ''}>披风</option></select></div><div class="field" data-elytra-box ${cape ? '' : 'hidden'}><label>鞘翅皮肤</label><label class="dlcheck" style="height:42px;display:flex;align-items:center"><input type="checkbox" name="elytra" value="1" ${x.elytra ? 'checked' : ''}> 有鞘翅披风</label></div></div>
+<div class="field" data-upload="skin"><label data-skin-upload-label>${cape ? '披风 PNG（64×32 / 128×64，留空不更换）' : '皮肤 PNG（留空不更换）'}</label><div class="grid g2"><select name="bucket_id">${bo.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('')}</select><input type="file" accept="image/png,.png"></div><div class="hint" data-upload-status></div><div class="progress"><i></i></div></div>
+<input type="hidden" name="object_key"><input type="hidden" name="bucket_id_hidden"><input type="hidden" name="direct_url"><input type="hidden" name="file_name"><input type="hidden" name="file_size"><input type="hidden" name="sha512"><input type="hidden" name="hash"><input type="hidden" name="png_width"><input type="hidden" name="png_height">
+<div class="row"><button class="btn btn-primary" type="submit">保存修改</button><a class="btn btn-sm" href="/skins/${encodeURIComponent(x.slug)}">取消</a></div></form></div>`;
+  return await page(ctx, { title: '编辑皮肤', crumb: '皮肤', activePath: '/skins', body });
 }
 
 export async function skinsDetail(ctx) {
@@ -496,10 +505,14 @@ export async function skinsDetail(ctx) {
   const desc = /实时拉取|本站不转存/.test(String(x.description || '')) ? '' : String(x.description || '');
   const dl = x.source === 'littleskin' ? `/api/littleskin/raw/${encodeURIComponent(x.external_hash || x.slug)}` : `/d/skin/${x.id}`;
   const ref = x.external_hash || x.slug;
-  const srcs = x.source === 'littleskin' ? skinSources({ tid: ref, name: ref }, ctx.env) : skinSources({ local: true, id: x.id, direct_url: x.direct_url }, ctx.env);
-  const body = `<div class="split"><div><div class="panel"><div class="grid g2" style="align-items:center"><div class="skin3d skin3dlg" data-srcs="${esc(JSON.stringify(srcs))}" ><img class="skin3dimg" src="${esc(skinStill(x.source === 'littleskin' ? { tid: ref, name: ref } : { local: true, id: x.id, direct_url: x.direct_url }, ctx.env))}" alt="3D 预览"><span class="skin3dbadge">3D</span></div><div><div class="row">${badge(x.variant === 'slim' ? '纤细' : '经典', 'b')}${x.cat_name ? badge(x.cat_name) : ''}${badge(srcLabel(x.source), 'c')}</div><h1 style="margin:14px 0 6px;font-size:22px">${esc(x.title)}</h1>${desc ? `<div class="muted small">${esc(desc)}</div>` : ''}<div class="tiny muted" style="margin:10px 0">${esc(x.username || '')} · ${timeAgo(x.created_at)} · ${fmtNum(x.downloads)} 次下载</div><div class="row"><a class="btn btn-primary" data-no-spa href="${dl}">下载 PNG</a><button class="btn" data-copy="${esc(x.direct_url || api)}">复制直链</button></div></div></div></div>
+  const cape = x.texture_type === 'cape';
+  const srcObj = x.source === 'littleskin' ? { tid: ref, name: ref } : { local: true, id: x.id, direct_url: x.direct_url, texture_type: x.texture_type };
+  const srcs = skinSources(srcObj, ctx.env);
+  const still = cape ? '<span class="skin3dmsg">3D 加载中…</span>' : `<img class="skin3dimg" src="${esc(skinStill(srcObj, ctx.env))}" alt="3D 预览">`;
+  const tag = cape ? (x.elytra ? '鞘翅披风' : '披风') : (x.variant === 'slim' ? '纤细' : '经典');
+  const body = `<div class="split"><div><div class="panel"><div class="grid g2" style="align-items:center"><div class="skin3d skin3dlg" data-skin-kind="${cape ? 'cape' : 'skin'}" data-back-equipment="${x.elytra ? 'elytra' : 'cape'}" data-srcs="${esc(JSON.stringify(srcs))}" >${still}<span class="skin3dbadge">3D</span></div><div><div class="row">${badge(tag, 'b')}${x.cat_name ? badge(x.cat_name) : ''}${badge(srcLabel(x.source), 'c')}</div><h1 style="margin:14px 0 6px;font-size:22px">${esc(x.title)}</h1>${desc ? `<div class="muted small">${esc(desc)}</div>` : ''}<div class="tiny muted" style="margin:10px 0">${esc(x.username || '')} · ${timeAgo(x.created_at)} · ${fmtNum(x.downloads)} 次下载</div><div class="row"><a class="btn btn-primary" data-no-spa href="${dl}">下载 PNG</a><button class="btn" data-copy="${esc(x.direct_url || api)}">复制直链</button></div></div></div></div>
 ${sectionHead('API 地址')}<div class="list"><div class="item"><div class="body"><h3 class="mono small">${esc(api)}</h3></div><button class="btn btn-sm" data-copy="${esc(api)}">复制</button></div></div></div>
-<aside class="sidebox"><div class="muted small">材质信息</div><div class="hint mono" style="margin-top:8px;word-break:break-all">${esc(x.hash || '—')}</div><div class="hint">${esc(x.object_key || x.external_hash || '实时拉取')}</div><a class="btn btn-sm" style="margin-top:14px" href="/skins">返回皮肤库</a></aside></div>`;
+<aside class="sidebox"><div class="muted small">材质信息</div><div class="hint mono" style="margin-top:8px;word-break:break-all">${esc(x.hash || '—')}</div><div class="hint">${esc(x.object_key || x.external_hash || '实时拉取')}</div><div class="row" style="margin-top:14px;flex-wrap:wrap"><a class="btn btn-sm" href="/skins">返回皮肤库</a>${ctx.user?.id === x.user_id || isAdmin(ctx) ? `<a class="btn btn-sm" href="/skins/${encodeURIComponent(x.slug)}/edit">编辑皮肤</a><form method="post" action="/api/skins/${x.id}/delete" data-json-form data-confirm="确定删除这个皮肤？"><input type="hidden" name="_csrf" value="${esc(await csrfToken(ctx))}"><button class="btn btn-sm btn-danger" type="submit">删除皮肤</button></form>` : ''}</div></aside></div>`;
   return await page(ctx, { title: x.title, crumb: '皮肤', activePath: '/skins', body });
 }
 

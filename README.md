@@ -323,3 +323,12 @@ Auth Login 与 LittleSkin 都是标准 OAuth2 授权码模式：`/auth/login/:pr
 - 修掉 `littleskinFeatured` 用调用参数覆盖远端 `type` 的 bug（会把皮肤误标成披风），并按分类过滤，避免串类。
 - 旧库需跑 `migrate7.sql`（建 `ls_items`）；Neon 用 `schema_neon.sql`。
 - 版本标识升到 35。
+
+## 本轮：皮肤库只留本站上传、披风/鞘翅发布、皮肤编辑删除
+
+- **去掉推荐皮肤**：`skinItems` 只查 `skinSearch` 的本站已发布皮肤，不再调用 `littleskinFeatured`、不再合并 `ls_items` 元数据。之前两张推荐卡 3D 空白正是拉取/纹理链路不稳导致，去掉后不再出现。披风分类按 `texture_type='cape'` 过滤本地记录。
+- **发布支持披风**：表单新增「材质类型」（皮肤/披风）与「鞘翅皮肤」勾选（仅披风时显示）。`/api/uploads/put` 自动解析 PNG IHDR 宽高，前端发现 2:1（64×32 / 128×64）自动切到披风；`createSkin` 服务端再校验一次比例，不合格返回 `invalid_cape_png`。
+- **鞘翅 3D**：`skins.texture_type` / `elytra` 落库；卡片与详情页输出 `data-skin-kind="cape"`、`data-back-equipment="elytra|cape"`，前端用内置默认皮肤 + `loadCape` 渲染披风或鞘翅披风。披风用「3D 加载中…」占位，不显示破图。
+- **编辑与删除**：详情页侧栏给作者/管理员加「编辑皮肤」「删除皮肤」；新增 `/skins/:slug/edit` 编辑页、`POST /api/skins/:id/edit`、`POST /api/skins/:id/delete`。编辑可改名称、描述、分类、模型、材质类型、鞘翅勾选，并可重新上传 PNG（留空不换文件）。
+- 旧库需跑 `migrate8.sql`（加 `texture_type`、`elytra` 两列）；Neon 用 `schema_neon.sql`。
+- 版本标识升到 36。

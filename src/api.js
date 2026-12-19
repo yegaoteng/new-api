@@ -88,8 +88,15 @@ export async function uploadPut(ctx) {
   if (buf.byteLength > max) return fail(ctx, 'file_too_large');
   // 服务端用 SigV4 签名 PUT 到 S3 兼容端点，浏览器不直连桶
   const sha = await putObject(ctx, bucket, key, buf, ctx.req.headers.get('content-type') || 'application/octet-stream');
+  // 自动解析 PNG 尺寸，用于识别披风（64x32 / 128x64 等 2:1）与常规皮肤
+  let png = null;
+  const u = new Uint8Array(buf);
+  if (u.length >= 24 && u[0] === 137 && u[1] === 80 && u[2] === 78 && u[3] === 71) {
+    const dv = new DataView(buf);
+    png = { width: dv.getUint32(16), height: dv.getUint32(20) };
+  }
   await audit(ctx, `upload:${skinish ? 'skin' : 'mod'}`, key);
-  return ctx.json({ ok: true, sha512: sha, size: buf.byteLength });
+  return ctx.json({ ok: true, sha512: sha, size: buf.byteLength, png });
 }
 
 export async function createPost(ctx) {
@@ -188,16 +195,67 @@ export async function createSkin(ctx) {
   if (!key.startsWith('skins/') || key.includes('..')) return fail(ctx, 'invalid_key');
   const bucket = await getBucket(ctx, Number(b.bucket_id_hidden || b.bucket_id || 0), 'skin');
   if (!bucket) return fail(ctx, 'bucket_missing');
+  const textureType = b.texture_type === 'cape' ? 'cape' : 'skin';
+  const elytra = textureType === 'cape' && (b.elytra === '1' || b.elytra === 1 || b.elytra === true || b.elytra === 'on') ? 1 : 0;
+  if (textureType === 'cape') {
+    const w = Number(b.png_width || 0), h = Number(b.png_height || 0);
+    if (!w || !h || Math.abs(w / h - 2) > 0.02) return fail(ctx, 'invalid_cape_png');
+  }
   const status = ctx.settings?.skin_auto_approve === '1' || isAdmin(ctx) ? 'approved' : 'pending';
   const slug = await uniqueSlug(ctx, 'skins', slugify(b.slug || title));
   const hash = String(b.hash || b.sha512 || '').slice(0, 40) || randomHex(16);
   const direct = bucket.public_base_url ? await publicUrl(ctx, bucket, key) : '';
   const r = await ctx.database.run(
-    'INSERT INTO skins(slug,title,description,user_id,category_id,variant,hash,bucket_id,object_key,direct_url,external_hash,source,downloads,status,featured,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-    [slug, title, String(b.description || '').slice(0, 500), ctx.user.id, Number(b.category_id) || null, b.variant === 'slim' ? 'slim' : 'classic', hash, bucket.id, key, direct, null, 'upload', 0, status, 0, nowSec()]
+    'INSERT INTO skins(slug,title,description,user_id,category_id,variant,texture_type,elytra,hash,bucket_id,object_key,direct_url,external_hash,source,downloads,status,featured,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    [slug, title, String(b.description || '').slice(0, 500), ctx.user.id, Number(b.category_id) || null, b.variant === 'slim' ? 'slim' : 'classic', textureType, elytra, hash, bucket.id, key, direct, null, 'upload', 0, status, 0, nowSec()]
   );
   await audit(ctx, 'skin:create', `${slug} ${key}`);
   return ctx.json({ ok: true, url: `/skins/${encodeURIComponent(slug)}`, status });
+}
+
+export async function updateSkin(ctx) {
+  const b = await readBody(ctx);
+  const g = await gate(ctx);
+  if (g) return g;
+  const id = Number(ctx.params.id);
+  const x = await ctx.database.get('SELECT * FROM skins WHERE id=?', [id]);
+  if (!x) return fail(ctx, 'not_found', 404);
+  if (x.user_id !== ctx.user.id && !isAdmin(ctx)) return fail(ctx, 'forbidden', 403);
+  const title = String(b.title || '').trim().slice(0, 120);
+  if (!title) return fail(ctx, 'missing_fields');
+  const textureType = b.texture_type === 'cape' ? 'cape' : 'skin';
+  const elytra = textureType === 'cape' && (b.elytra === '1' || b.elytra === 1 || b.elytra === true || b.elytra === 'on') ? 1 : 0;
+  const sets = ['title=?', 'description=?', 'category_id=?', 'variant=?', 'texture_type=?', 'elytra=?'];
+  const vals = [title, String(b.description || '').slice(0, 500), Number(b.category_id) || null, b.variant === 'slim' ? 'slim' : 'classic', textureType, elytra];
+  const key = String(b.object_key || '');
+  if (key) {
+    if (!key.startsWith('skins/') || key.includes('..')) return fail(ctx, 'invalid_key');
+    const bucket = await getBucket(ctx, Number(b.bucket_id_hidden || b.bucket_id || 0), 'skin');
+    if (!bucket) return fail(ctx, 'bucket_missing');
+    if (textureType === 'cape') {
+      const w = Number(b.png_width || 0), h = Number(b.png_height || 0);
+      if (!w || !h || Math.abs(w / h - 2) > 0.02) return fail(ctx, 'invalid_cape_png');
+    }
+    sets.push('bucket_id=?', 'object_key=?', 'direct_url=?', 'hash=?');
+    vals.push(bucket.id, key, bucket.public_base_url ? await publicUrl(ctx, bucket, key) : '', String(b.hash || b.sha512 || '').slice(0, 40) || randomHex(16));
+  }
+  vals.push(id);
+  await ctx.database.run(`UPDATE skins SET ${sets.join(',')} WHERE id=?`, vals);
+  await audit(ctx, 'skin:edit', String(id));
+  return ctx.json({ ok: true, url: `/skins/${encodeURIComponent(x.slug)}` });
+}
+
+export async function deleteSkin(ctx) {
+  const b = await readBody(ctx);
+  const g = await gate(ctx);
+  if (g) return g;
+  const id = Number(ctx.params.id);
+  const x = await ctx.database.get('SELECT * FROM skins WHERE id=?', [id]);
+  if (!x) return fail(ctx, 'not_found', 404);
+  if (x.user_id !== ctx.user.id && !isAdmin(ctx)) return fail(ctx, 'forbidden', 403);
+  await ctx.database.run('DELETE FROM skins WHERE id=?', [id]);
+  await audit(ctx, 'skin:delete', String(id));
+  return ctx.json({ ok: true, url: '/skins' });
 }
 
 export async function importExternal(ctx) {

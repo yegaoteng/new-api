@@ -357,6 +357,7 @@ if(rb){ev.preventDefault();var box=d.querySelector('[data-reply-box]');if(box){b
 });
 d.addEventListener('change',function(ev){
 var o=ev.target;
+if(o.matches&&o.matches('[data-skin-type]')){syncSkinType();return;}
 if(o.matches&&o.matches('[data-dl-official]')){var box=o.closest('.dlarea');if(box)dlHidden(box);return;}
 var input=ev.target;
 if(!input.matches||!input.matches('input[type=file]'))return;
@@ -379,6 +380,11 @@ return f.arrayBuffer().then(function(buf){return crypto.subtle.digest('SHA-512',
 });
 }).then(function(o){
 bar.style.width='100%';
+if(o.j.png){var pwa=up.querySelector('[name=png_width]')||d.querySelector('[name=png_width]'),pha=up.querySelector('[name=png_height]')||d.querySelector('[name=png_height]');if(pwa)pwa.value=o.j.png.width||'';if(pha)pha.value=o.j.png.height||'';}
+if(kind==='skin'&&o.j.png){
+var st=d.querySelector('[data-skin-type]');
+if(st&&o.j.png.width&&o.j.png.height&&Math.abs(o.j.png.width/o.j.png.height-2)<0.02){st.value='cape';syncSkinType();}
+}
 if(kind==='avatar'){
 status.textContent='正在保存头像…';
 return fetch('/api/me/avatar',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','accept':'application/json','x-prism-api':'1'},body:JSON.stringify({url:o.j.directUrl,key:o.j.key})}).then(function(x){return x.json();}).then(function(j){if(!j.ok)throw new Error(errmsg(j));status.textContent='头像已更新';nav('/me');});
@@ -533,6 +539,16 @@ try{o.v.setSize(w,h);}catch(e){}
 });
 });
 loadSkinLib(0);addEventListener('load',function(){if(skinReady)observeSkins();});
+
+function syncSkinType(){
+var st=d.querySelector('[data-skin-type]');
+if(!st)return;
+var cape=st.value==='cape';
+var eb=d.querySelector('[data-elytra-box]');if(eb)eb.hidden=!cape;
+var lb=d.querySelector('[data-skin-upload-label]');if(lb)lb.textContent=cape?'披风 PNG（64×32 / 128×64，自动解析）':'皮肤 PNG（64×64 / 128×128）';
+var vf=d.querySelector('[name=variant]');if(vf)vf.disabled=cape;
+}
+syncSkinType();
 
 function spinOn(btn){if(!btn)return function(){};var old=btn.innerHTML;btn.disabled=true;btn.innerHTML='<i class="btnspin"></i>';return function(text){btn.disabled=false;btn.innerHTML=text===undefined?old:String(text);};}
 function apiPost(url,data){return fetch(url,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','accept':'application/json','x-prism-api':'1','x-csrf-token':csrf()},body:JSON.stringify(data||{})}).then(function(x){return x.text().then(function(t){try{return JSON.parse(t);}catch(e){return {ok:false};}});});}
@@ -757,7 +773,7 @@ export async function layout(ctx, o = {}) {
     if (ctx.user) { ctx.headers.set('x-prism-csrf', await csrfToken(ctx)); }
     return `<div class="view-in">${body}</div>`;
   }
-  return `<!doctype html><html lang="zh-CN" data-theme="dark" data-drawer="open"${palAttr} data-whitelist="${esc(wl)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf" content="${csrf}"><meta name="prism-ver" content="35"><link rel="icon" href="${LOGO}"><title>${esc(o.title || s.site_name || 'xfan mc')}</title><style>${CSS}</style><script>${HEAD_INIT}</script></head><body>
+  return `<!doctype html><html lang="zh-CN" data-theme="dark" data-drawer="open"${palAttr} data-whitelist="${esc(wl)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf" content="${csrf}"><meta name="prism-ver" content="36"><link rel="icon" href="${LOGO}"><title>${esc(o.title || s.site_name || 'xfan mc')}</title><style>${CSS}</style><script>${HEAD_INIT}</script></head><body>
 <canvas id="prism-bg"></canvas><div class="drawer-scrim"></div>
 <aside class="sidebar"><a class="logo" href="/"><img class="logoimg" src="${LOGO}" alt=""><span>${esc(s.site_name || 'xfan mc')}</span></a><div class="group">导航</div>${navHtml}${staffNav}<div class="drawer-status">正在切换页面…</div><button class="foot" type="button" data-egg-btn>by xfan</button></aside>
 <div class="main"><header class="topbar"><div class="lead"><button class="btn btn-sm btn-ghost navicon" data-drawer-toggle title="展开/收起侧栏"><i></i></button></div><div class="crumb">${esc(crumb)}</div><div class="actions">${mail}<button class="btn btn-sm btn-ghost themeicon" data-theme-toggle title="切换亮暗色"><i></i></button>${account}</div></header>
