@@ -338,3 +338,10 @@ Auth Login 与 LittleSkin 都是标准 OAuth2 授权码模式：`/auth/login/:pr
 - 披风详情页在「复制直链」右侧新增「披风」「鞘翅」两个切换按钮（`data-3d-back`），带选中高亮与 `aria-pressed`；点击调用 `switchBack()` 改 `data-back-equipment` 并对已挂载的 skinview3d 重新 `loadCape(cape,{backEquipment})`，未挂载则重新初始化，不刷新页面。普通皮肤详情不显示。
 - 披风预览的底模默认用官方史蒂夫模板 `https://assets.mojang.com/SkinTemplates/steve.png`（Minecraft Wiki 官方模板）。前端 `baseSources()` 优先直连该直链，CORS 受限依次回退 `/tex/steve/1`（本站代理官方直链 + 24h 缓存）、`/tex/default/1`（内置 64×64 同款）；直连成功不消耗 Worker 请求。
 - 版本标识升到 37。
+
+## 本轮：粒子背景参数调整
+
+- 粒子数 `N=320` → `480`（1.5 倍），散开态更密、聚合态间隙更小但粒子仍独立。
+- 散开时整体自转 `.0006` → `.0015`（2.5 倍）。
+- 聚合加载动画的公转 `tick*2.4` → `tick*3.6`（1.5 倍），聚拢叠加自转 `k*.004` → `k*.006`（1.5 倍）。
+- 版本标识升到 38。
