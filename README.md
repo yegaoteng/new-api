@@ -293,3 +293,23 @@ Auth Login 与 LittleSkin 都是标准 OAuth2 授权码模式：`/auth/login/:pr
 - 删掉「提交未通过，请重试」「页面过期/正在刷新」全部文案；失败只显示具体原因或自动重试。
 - 保留：表单 POST 化、旧缓存 GET 兜底、`text/html` 的 `no-store` + `Vary: Cookie`、静态资源长缓存。
 - 版本标识升到 32。
+
+## 本轮：处置成功即时刷新、邮件批量管理、头像上传、彩蛋纯前端
+
+- **处置成功不再跳 `/me`**：fetch 通道成功后直接 `nav(handleBack)` 刷新举报列表，第一次点击就能看到「已处理」，不再依赖整页刷新/降级通道才看得见结果。
+- **站内邮件**：`/mail` 每条加复选框、工具栏加全选（`data-mail-check-all`，避开旧 `data-mail-all` 的「查看全部邮件」语义）、删除选中、一键清除；新增 `POST /api/mail/delete`（`ids` 数组或 `all:true`，均按 `user_id` 限定）。按钮复用 `.btnspin` 转圈。
+- **头像上传**：个人中心加「更换头像」折叠栏，`kind=avatar` 走预签名直传存储桶 `avatars/` 前缀（复用 mod 桶），上限 `UPLOAD_MAX_AVATAR` 默认 3MB；上传完成调 `POST /api/me/avatar` 校验 `key` 以 `avatars/` 开头且 URL 含该 key 后写入 `users.avatar`，前端刷新 `/me`。清理了资料表单重复的 `_csrf` 隐藏字段。
+- **彩蛋改纯前端计数**：8 秒窗口内 `window.__eggN` 累加，满 5 次才请求 `/api/appearance/egg` 一次；后端收到即解锁「社区探索者」并清掉旧的 `egg_clicks_*` 设置项。删除「彩蛋 n/5」及解锁 toast，只在个性化页自动刷新显示新头衔。
+- 版本标识升到 33。
+
+## 本轮：后台表格、模组环境/下载、皮肤披风、CDN 直链风格与图片缓存
+
+- **后台表格手机端竖排**：`table{width:100%}` 在 7 列窄屏把每列压到 1 字符宽，叠加 `.mono{overflow-wrap:anywhere}` 后长 URL 逐字换行，看起来像"直链是一列字母"。现改为 `min-width:820px` + `.tablewrap` 横向滚动、表格内 `.mono` 不换行；直链列只显示去协议、截断 42 字符的域名。
+- **项目信息**：`environment` 统一显示「客户端/服务器需装 / 客户端需装 / 服务器需装」，标签改为「需安装端」，发布/编辑表单选项同步。
+- **下载折叠**：去掉首个分组默认 `open`（进详情页不再自动展开）；分组按 MC 版本降序，组内文件按版本号 + 时间降序，即最新版在上、最旧在下。
+- **皮肤推荐拉取**：`littleskinFeatured(env, limit, page, filter)` 支持 `skin`/`cape`，按 4 个 URL 依次回退（含备用域），`cached()` 网络异常时返回旧缓存而非抛错；失败不再让皮肤页报错。
+- **披风**：皮肤库新增「披风」分类，走 `filter=cape`；卡片/详情页带 `data-skin-kind` 与 `data-back-equipment`，3D 用内置同源 64×64 默认皮肤 + `loadCape(url,{backEquipment:'cape'|'elytra'})` 渲染披风与鞘翅披风；`/tex/cape/:tid`、`/tex/default/1` 新增。
+- **CDN 直链风格**：`buckets.url_style`（`path` 默认 = 域名/完整 key；`filename` = 域名/文件名），后台表单可选，表格标注。旧库需跑 `migrate6.sql`。
+- **减少存储桶请求**：`/tex/*` 走 Cache API + `Cache-Control/CDN-Cache-Control/Cloudflare-CDN-Cache-Control: public,max-age=86400`，前端纹理 `cache:'force-cache'`；下载类 302 可缓存 1 小时；内置默认皮肤不占桶。
+- **中文模糊搜索**：本地模组查询按原词、去空格、中文 2-gram 生成多组 LIKE OR；含中文的关键词只查本地，不再向 Modrinth/CurseForge 发无意义请求。
+- 版本标识升到 34。

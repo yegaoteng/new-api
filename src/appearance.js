@@ -119,24 +119,28 @@ export async function setTitle(ctx) {
 }
 
 export async function unlockEgg(ctx) {
-  const b = await readBody(ctx);
   const g = await gate(ctx);
   if (g) return g;
-  const key = `egg_clicks_${ctx.user.id}`;
-  const row = await ctx.database.get('SELECT value FROM settings WHERE key=?', [key]);
-  let arr = [];
-  try { arr = JSON.parse(row?.value || '[]'); } catch { arr = []; }
-  if (!Array.isArray(arr)) arr = [];
-  const t = nowSec();
-  arr = arr.map(Number).filter(x => Number.isFinite(x) && t - x <= 8).concat(t).slice(-5);
-  if (arr.length < 5) {
-    await writeSetting(ctx, key, JSON.stringify(arr));
-    return ctx.json({ ok: true, unlocked: false, count: arr.length });
-  }
-  await ctx.database.run('DELETE FROM settings WHERE key=?', [key]);
+  await ctx.database.run('DELETE FROM settings WHERE key=?', [`egg_clicks_${ctx.user.id}`]);
   await ctx.database.run('INSERT OR IGNORE INTO user_titles(user_id,title_slug) VALUES(?,?)', [ctx.user.id, 'explorer']);
   await audit(ctx, 'title:egg', 'explorer');
   return ctx.json({ ok: true, unlocked: true, title: 'explorer', name: TITLES.explorer.name });
+}
+
+export async function deleteMail(ctx) {
+  const b = await readBody(ctx);
+  const g = await gate(ctx);
+  if (g) return g;
+  const ids = Array.isArray(b.ids) ? b.ids.map(Number).filter(x => Number.isInteger(x) && x > 0).slice(0, 100) : [];
+  if (b.all) {
+    await ctx.database.run('DELETE FROM notifications WHERE user_id=?', [ctx.user.id]);
+    await audit(ctx, 'mail:clear', 'all');
+    return ctx.json({ ok: true, deleted: 'all' });
+  }
+  if (!ids.length) return ctx.json({ ok: false, error: 'missing_fields' }, 400);
+  await ctx.database.run(`DELETE FROM notifications WHERE user_id=? AND id IN (${ids.map(() => '?').join(',')})`, [ctx.user.id, ...ids]);
+  await audit(ctx, 'mail:delete', ids.join(','));
+  return ctx.json({ ok: true, deleted: ids.length });
 }
 
 function whitelist(ctx) {
@@ -172,8 +176,8 @@ export async function mailPage(ctx) {
   if (!ctx.user) return ctx.redirect('/login?next=/mail');
   const rows = await ctx.database.all('SELECT * FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 100', [ctx.user.id]);
   const body = `<h1 style="margin-top:0">站内邮件</h1>
-<div class="row" style="margin-bottom:14px"><button class="btn btn-sm" type="button" data-mail-read data-id="0">全部标为已读</button></div>
-<div class="list">${rows.length ? rows.map(n => `<div class="item mailitem ${n.read_at ? 'read' : ''}"><div class="body"><h3>${esc(n.title)}${n.read_at ? '' : '<span class="chip b">未读</span>'}</h3><p style="white-space:pre-wrap;white-space:normal;overflow:visible">${esc(n.body)}</p><div class="tiny muted" style="margin-top:6px">${timeAgo(n.created_at)}</div></div>${n.read_at ? '' : `<button class="btn btn-sm" type="button" data-mail-read data-id="${n.id}">已读</button>`}</div>`).join('') : empty('暂无邮件')}</div>`;
+<div class="row mailtools" style="margin-bottom:14px;flex-wrap:wrap;gap:8px"><label class="btn btn-sm" style="cursor:pointer"><input type="checkbox" data-mail-check-all style="margin-right:6px;vertical-align:middle">全选</label><button class="btn btn-sm" type="button" data-mail-read data-id="0">全部标为已读</button><button class="btn btn-sm btn-danger" type="button" data-mail-del>删除选中</button><button class="btn btn-sm btn-danger" type="button" data-mail-clear>一键清除</button></div>
+<div class="list" data-mail-list>${rows.length ? rows.map(n => `<div class="item mailitem ${n.read_at ? 'read' : ''}"><label class="mailcheck" style="display:flex;align-items:center;margin-right:10px;cursor:pointer"><input type="checkbox" data-mail-check value="${n.id}"></label><div class="body"><h3>${esc(n.title)}${n.read_at ? '' : '<span class="chip b">未读</span>'}</h3><p style="white-space:pre-wrap;white-space:normal;overflow:visible">${esc(n.body)}</p><div class="tiny muted" style="margin-top:6px">${timeAgo(n.created_at)}</div></div>${n.read_at ? '' : `<button class="btn btn-sm" type="button" data-mail-read data-id="${n.id}">已读</button>`}</div>`).join('') : empty('暂无邮件')}</div>`;
   return await page(ctx, { title: '站内邮件', crumb: '站内邮件', body });
 }
 

@@ -125,6 +125,7 @@ CREATE TABLE IF NOT EXISTS buckets (
   secret_enc TEXT NOT NULL,
   force_path_style INTEGER NOT NULL DEFAULT 1,
   public_base_url TEXT NOT NULL DEFAULT '',
+  url_style TEXT NOT NULL DEFAULT 'path',
   kind TEXT NOT NULL DEFAULT 'both',
   is_default INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'active',

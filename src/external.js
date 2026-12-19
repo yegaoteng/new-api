@@ -4,8 +4,12 @@ async function cached(url, init, ttl) {
   const hit = await cache.match(key);
   const stamp = Math.floor(Date.now() / 1000);
   if (hit && Number(hit.headers.get('x-prism-at')) > stamp - ttl) return await hit.json();
-  const res = await fetch(url, init);
-  const text = await res.text();
+  let res;
+  try { res = await fetch(url, init); } catch (e) {
+    if (hit) return await hit.json();
+    return { _status: 0, _error: String(e?.message || e) };
+  }
+  const text = await res.text().catch(() => '');
   let data;
   try { data = JSON.parse(text); } catch { data = { error: res.status, message: text.slice(0, 300) }; }
   if (res.ok) {
@@ -190,25 +194,39 @@ export function littleskinAvatar3d(env, tid, size = 256) {
   return `${b}/avatar/${encodeURIComponent(String(tid))}?3d&size=${size}`;
 }
 
-export async function littleskinFeatured(env, limit = 20, page = 1) {
+export async function littleskinFeatured(env, limit = 20, page = 1, filter = 'skin') {
   const b = env.LITTLESKIN_API_BASE || 'https://littleskin.cn';
-  const p = new URLSearchParams({ filter: 'skin', uploader: '0', sort: 'likes', keyword: '', page: String(page) });
-  const d = await cached(`${b}/skinlib/data?${p}`, { headers: { 'user-agent': 'PrismMC/1.0', accept: 'application/json' } }, ttl(env) * 6);
-  const raw = Array.isArray(d) ? d : (d?.data || d?.items || d?.skins || []);
+  const f = filter === 'cape' ? 'cape' : 'skin';
+  const urls = [
+    `${b}/skinlib/data?${new URLSearchParams({ filter: f, uploader: '0', sort: 'likes', keyword: '', page: String(page) })}`,
+    `${b}/skinlib/data?${new URLSearchParams({ filter: f, sort: 'likes', page: String(page) })}`,
+    `${b}/skinlib/data?${new URLSearchParams({ sort: 'likes', page: String(page) })}`,
+    `https://mcskin.littleservice.cn/skinlib/data?${new URLSearchParams({ filter: f, sort: 'likes', page: String(page) })}`,
+  ];
   let list = [];
-  if (Array.isArray(raw)) {
-    list = raw.map(x => {
-      if (typeof x === 'object' && x) return { tid: String(x.tid ?? x.id ?? ''), name: String(x.name ?? x.title ?? ''), likes: Number(x.likes ?? 0) };
-      return null;
-    }).filter(x => x && /^\d+$/.test(x.tid));
-  }
-  if (!list.length && typeof d === 'object') {
-    const text = JSON.stringify(d);
-    const ids = [...text.matchAll(/"?tid'?\s*[:=]\s*"?(\d+)/g)].map(m => m[1]);
-    list = [...new Set(ids)].map(tid => ({ tid, name: '', likes: 0 }));
+  for (const url of urls) {
+    let d;
+    try { d = await cached(url, { headers: { 'user-agent': 'PrismMC/1.0', accept: 'application/json' } }, ttl(env) * 6); }
+    catch { continue; }
+    const raw = Array.isArray(d) ? d : (d?.data || d?.items || d?.skins || d?.result?.data || []);
+    const got = [];
+    if (Array.isArray(raw)) {
+      for (const x of raw) {
+        if (typeof x === 'object' && x) {
+          const tid = String(x.tid ?? x.id ?? '');
+          if (/^\d+$/.test(tid)) got.push({ tid, name: String(x.name ?? x.title ?? ''), likes: Number(x.likes ?? 0), type: String(x.type || f), elytra: !!(x.elytra || /elytra|鞘翅/i.test(String(x.name || ''))) });
+        }
+      }
+    }
+    if (!got.length && typeof d === 'object') {
+      const text = JSON.stringify(d);
+      const ids = [...text.matchAll(/"?tid'?\s*[:=]\s*"?(\d+)/g)].map(m => m[1]);
+      for (const tid of [...new Set(ids)]) got.push({ tid, name: '', likes: 0, type: f, elytra: false });
+    }
+    if (got.length) { list = got; break; }
   }
   return list.slice(0, Math.max(1, Math.min(50, Number(limit) || 20))).map((x, i) => ({
-    tid: x.tid, name: x.name || `推荐皮肤 #${x.tid}`,
-    likes: x.likes, avatar3d: littleskinAvatar3d(env, x.tid),
+    tid: x.tid, name: x.name || `推荐${f === 'cape' ? '披风' : '皮肤'} #${x.tid}`,
+    likes: x.likes, type: x.type || f, elytra: !!x.elytra, avatar3d: littleskinAvatar3d(env, x.tid),
   }));
 }

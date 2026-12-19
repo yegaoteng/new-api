@@ -4,6 +4,7 @@ import { checkCsrf, isAdmin, isOwner, loadSession } from './oauth.js';
 import { randomHex } from './crypto.js';
 import { banGuard } from './moderation.js';
 import { presignUpload, getBucket, publicUrl } from './s3.js';
+import DEFAULT_SKIN from './defaultskin.js';
 import { aggregateSearch, modCategories, skinSearch } from './search.js';
 import {
   modrinthProject, modrinthVersions, curseforgeMod, curseforgeFiles, curseforgeDownloadUrl,
@@ -60,10 +61,11 @@ export async function presign(ctx) {
   const b = await readBody(ctx);
   const g = await gate(ctx);
   if (g) return g;
-  const kind = ['skin', 'mod', 'media'].includes(b.kind) ? b.kind : 'mod';
+  const kind = ['skin', 'mod', 'media', 'avatar'].includes(b.kind) ? b.kind : 'mod';
   const size = Number(b.size || 0);
-  const max = Number(kind === 'skin' ? ctx.env.UPLOAD_MAX_SKIN || 5242880 : ctx.env.UPLOAD_MAX_MOD || 268435456);
+  const max = Number(kind === 'avatar' ? ctx.env.UPLOAD_MAX_AVATAR || 3145728 : kind === 'skin' ? ctx.env.UPLOAD_MAX_SKIN || 5242880 : ctx.env.UPLOAD_MAX_MOD || 268435456);
   if (size > max) return fail(ctx, 'file_too_large');
+  if (kind === 'avatar' && size <= 0) return fail(ctx, 'missing_fields');
   const r = await presignUpload(ctx, kind, b.bucket_id, b.filename, b.contentType);
   if (!r) return fail(ctx, 'bucket_missing');
   await audit(ctx, `presign:${kind}`, r.key);
@@ -272,7 +274,7 @@ export async function downloadSkin(ctx) {
   if (!url && x.external_hash) url = littleskinUrl(ctx.env, x.source === 'littleskin' ? 'textures' : 'raw', x.external_hash);
   if (!url) return ctx.text('404', 404);
   await ctx.database.run('UPDATE skins SET downloads=downloads+1 WHERE id=?', [x.id]);
-  return ctx.redirect(url);
+  return redirectCached(ctx, url);
 }
 
 export async function compatRaw(ctx) {
@@ -280,15 +282,15 @@ export async function compatRaw(ctx) {
   if (!x) return ctx.text('404', 404);
   const url = x.direct_url || await bucketUrl(ctx, x.bucket_id, 'skin', x.object_key) || littleskinUrl(ctx.env, 'raw', x.external_hash || x.id);
   if (!url) return ctx.text('404', 404);
-  return ctx.redirect(url);
+  return redirectCached(ctx, url);
 }
 
 export async function compatTexture(ctx) {
   const h = ctx.params.hash;
   const x = await ctx.database.get('SELECT * FROM skins WHERE hash=? OR external_hash=?', [h, h]);
-  if (!x) return ctx.redirect(littleskinUrl(ctx.env, 'textures', h));
+  if (!x) return redirectCached(ctx, littleskinUrl(ctx.env, 'textures', h));
   const url = x.direct_url || await bucketUrl(ctx, x.bucket_id, 'skin', x.object_key) || littleskinUrl(ctx.env, 'textures', h);
-  return ctx.redirect(url);
+  return redirectCached(ctx, url);
 }
 
 async function skinByName(ctx, name) {
@@ -328,40 +330,79 @@ export async function yggdrasilMeta(ctx) {
   return ctx.json({ serverName: ctx.settings?.site_name || 'xfan mc', apiRoot: `${b}/api/yggdrasil`, links: { homepage: b, register: `${b}/login` }, skinDomains: [new URL(b).hostname], meta: { serverName: ctx.settings?.site_name || 'xfan mc', implementationName: 'Prism', implementationVersion: '1.0' } });
 }
 
+function imgResponse(buf, ttl = 86400) {
+  return new Response(buf, { headers: {
+    'content-type': 'image/png',
+    'cache-control': `public, max-age=${ttl}`,
+    'cdn-cache-control': `public, max-age=${ttl}`,
+    'cloudflare-cdn-cache-control': `public, max-age=${ttl}`,
+    'access-control-allow-origin': '*',
+  } });
+}
+
+async function cachedImage(ctx, produce, ttl = 86400) {
+  try {
+    const key = new Request(ctx.url.href);
+    const hit = await caches.default.match(key);
+    if (hit) return hit;
+    const out = await produce();
+    if (out && out.status === 200) {
+      const h = new Headers(out.headers);
+      h.set('cache-control', `public, max-age=${ttl}`);
+      h.set('cdn-cache-control', `public, max-age=${ttl}`);
+      h.set('cloudflare-cdn-cache-control', `public, max-age=${ttl}`);
+      const wrapped = new Response(out.body, { status: 200, headers: h });
+      await caches.default.put(key, wrapped.clone()).catch(() => {});
+      return wrapped;
+    }
+    return out;
+  } catch { return await produce(); }
+}
+
+function redirectCached(ctx, url, ttl = 3600) {
+  const r = ctx.redirect(url);
+  r.headers.set('cache-control', `public, max-age=${ttl}`);
+  r.headers.set('cdn-cache-control', `public, max-age=${ttl}`);
+  return r;
+}
+
 export async function textureProxy(ctx) {
   const { kind, ref } = ctx.params;
-  let res = null;
-  if (kind === 'avatar') {
-    const b = ctx.env.LITTLESKIN_API_BASE || 'https://littleskin.cn';
-    res = await fetch(`${b}/avatar/${encodeURIComponent(ref)}?3d&size=512`, { headers: { 'user-agent': 'PrismMC/1.0' } }).catch(() => null);
-    if (res?.ok) {
-      const buf = await res.arrayBuffer();
-      return new Response(buf, { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=3600', 'access-control-allow-origin': '*' } });
+  return await cachedImage(ctx, async () => {
+    if (kind === 'default') return imgResponse(Uint8Array.from(atob(DEFAULT_SKIN), c => c.charCodeAt(0)));
+    let res = null;
+    if (kind === 'avatar') {
+      const b = ctx.env.LITTLESKIN_API_BASE || 'https://littleskin.cn';
+      res = await fetch(`${b}/avatar/${encodeURIComponent(ref)}?3d&size=512`, { headers: { 'user-agent': 'PrismMC/1.0' } }).catch(() => null);
+    } else if (kind === 'local') {
+      const x = await ctx.database.get('SELECT * FROM skins WHERE id=?', [Number(ref)]);
+      if (!x) return ctx.text('404', 404);
+      const url = x.direct_url || await bucketUrl(ctx, x.bucket_id, 'skin', x.object_key) || littleskinUrl(ctx.env, 'raw', x.external_hash || x.id);
+      if (!url) return ctx.text('404', 404);
+      res = await fetch(url, { headers: { 'user-agent': 'PrismMC/1.0' } }).catch(() => null);
+    } else if (kind === 'cape') {
+      const b = ctx.env.LITTLESKIN_API_BASE || 'https://littleskin.cn';
+      const png = r => r?.ok && /image\/(png|jpeg|webp)/i.test(r.headers.get('content-type') || '');
+      res = await fetch(`${b}/textures/${encodeURIComponent(ref)}`, { headers: { 'user-agent': 'PrismMC/1.0' } }).catch(() => null);
+      if (!png(res)) res = await fetch(`${b}/cape/${encodeURIComponent(ref)}.png`, { headers: { 'user-agent': 'PrismMC/1.0' } }).catch(() => null);
+      if (!png(res)) res = await fetch(`https://mcskin.littleservice.cn/textures/${encodeURIComponent(ref)}`, { headers: { 'user-agent': 'PrismMC/1.0' } }).catch(() => null);
+      if (!png(res)) res = await littleskinTexture(ctx.env, 'raw', ref);
+    } else if (kind === 'preview') {
+      const b = ctx.env.LITTLESKIN_API_BASE || 'https://littleskin.cn';
+      res = await fetch(`${b}/preview/${encodeURIComponent(ref)}.png`, { headers: { 'user-agent': 'PrismMC/1.0' } }).catch(() => null);
+      if (!res?.ok) res = await littleskinTexture(ctx.env, 'raw', ref);
+    } else {
+      const png = r => r?.ok && /image\/(png|jpeg|webp)/i.test(r.headers.get('content-type') || '');
+      res = await littleskinTexture(ctx.env, 'raw', ref);
+      if (!png(res)) res = await fetch(`${(ctx.env.LITTLESKIN_API_BASE || 'https://littleskin.cn')}/textures/${encodeURIComponent(ref)}`, { headers: { 'user-agent': 'PrismMC/1.0' } }).catch(() => null);
+      if (!png(res)) res = await littleskinTexture(ctx.env, 'skin', ref);
+      if (!png(res)) res = await fetch(`${(ctx.env.LITTLESKIN_API_BASE || 'https://littleskin.cn')}/preview/${encodeURIComponent(ref)}.png`, { headers: { 'user-agent': 'PrismMC/1.0' } }).catch(() => null);
     }
-    return ctx.text('404', 404);
-  }
-  if (kind === 'local') {
-    const x = await ctx.database.get('SELECT * FROM skins WHERE id=?', [Number(ref)]);
-    if (!x) return ctx.text('404', 404);
-    const url = x.direct_url || await bucketUrl(ctx, x.bucket_id, 'skin', x.object_key) || littleskinUrl(ctx.env, 'raw', x.external_hash || x.id);
-    if (!url) return ctx.text('404', 404);
-    res = await fetch(url, { headers: { 'user-agent': 'PrismMC/1.0' } }).catch(() => null);
-  } else if (kind === 'preview') {
-    const b = ctx.env.LITTLESKIN_API_BASE || 'https://littleskin.cn';
-    res = await fetch(`${b}/preview/${encodeURIComponent(ref)}.png`, { headers: { 'user-agent': 'PrismMC/1.0' } }).catch(() => null);
-    if (!res?.ok) res = await littleskinTexture(ctx.env, 'raw', ref);
-  } else {
-    const png = r => r?.ok && /image\/(png|jpeg|webp)/i.test(r.headers.get('content-type') || '');
-    res = await littleskinTexture(ctx.env, 'raw', ref);
-    if (!png(res)) res = await fetch(`${(ctx.env.LITTLESKIN_API_BASE || 'https://littleskin.cn')}/textures/${encodeURIComponent(ref)}`, { headers: { 'user-agent': 'PrismMC/1.0' } }).catch(() => null);
-    if (!png(res)) res = await littleskinTexture(ctx.env, 'skin', ref);
-    if (!png(res)) res = await fetch(`${(ctx.env.LITTLESKIN_API_BASE || 'https://littleskin.cn')}/preview/${encodeURIComponent(ref)}.png`, { headers: { 'user-agent': 'PrismMC/1.0' } }).catch(() => null);
-  }
-  if (!res?.ok) return ctx.text('404', 404);
-  const buf = await res.arrayBuffer();
-  if (buf.byteLength < 8 || new Uint8Array(buf, 0, 4).join(',') !== '137,80,78,71') return ctx.text('404', 404);
-  const out = new Response(buf, { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=3600', 'access-control-allow-origin': '*' } });
-  return out;
+    if (!res?.ok) return ctx.text('404', 404);
+    const buf = await res.arrayBuffer();
+    if (buf.byteLength < 8 || new Uint8Array(buf, 0, 4).join(',') !== '137,80,78,71') return ctx.text('404', 404);
+    return imgResponse(buf);
+  });
 }
 
 export async function littleskinApi(ctx) {

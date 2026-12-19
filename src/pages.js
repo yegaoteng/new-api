@@ -79,6 +79,7 @@ function skinSources(x, env) {
   const ls = env.LITTLESKIN_API_BASE || 'https://littleskin.cn';
   if (x.local) return [`/tex/local/${x.id}`, x.direct_url, `/raw/${x.id}.png`].filter(Boolean);
   const t = x.tid || x.name;
+  if (x.skinKind === 'cape') return [`/tex/cape/${encodeURIComponent(t)}`, `${ls}/textures/${t}`, `${ls}/cape/${t}`, `https://mcskin.littleservice.cn/textures/${t}`];
   return [`/tex/ls/${encodeURIComponent(t)}`, `${ls}/raw/${t}.png`, `${ls}/textures/${t}`, `https://mcskin.littleservice.cn/raw/${t}.png`];
 }
 
@@ -89,11 +90,14 @@ function skinStill(x, env) {
 }
 
 function skinCard(x, env) {
-  const href = x.local ? `/skins/${encodeURIComponent(x.slug)}` : `/skins/ls/${encodeURIComponent(x.tid || x.name)}`;
+  let href = x.local ? `/skins/${encodeURIComponent(x.slug)}` : `/skins/ls/${encodeURIComponent(x.tid || x.name)}`;
+  if (!x.local && x.skinKind === 'cape') href += `?type=cape${x.elytra ? '&elytra=1' : ''}`;
   const dl = x.local ? `/d/skin/${x.id}` : `/api/littleskin/raw/${encodeURIComponent(x.tid || x.name)}`;
   const direct = x.local ? (x.direct_url || '') : littleskinUrl(env, 'raw', x.tid || x.name);
   const srcs = skinSources(x, env);
-  return `<div class="card skincard"><a href="${href}" class="skin3d" data-srcs="${esc(JSON.stringify(srcs))}"><img class="skin3dimg" src="${esc(skinStill(x, env))}" alt="3D 预览" loading="lazy"><span class="skin3dbadge">3D</span></a><h3>${esc(cut(x.title, 22))}</h3><div class="row">${badge(x.local ? (x.variant === 'slim' ? '纤细' : '经典') : '推荐', x.local ? 'b' : 'c')}${x.cat_name ? badge(x.cat_name) : ''}${x.likes ? `<span class="tiny muted">${fmtNum(x.likes)} 赞</span>` : ''}</div><div class="row" style="margin-top:11px"><a class="btn btn-sm btn-primary" data-no-spa href="${esc(dl)}">下载</a><button class="btn btn-sm" data-copy="${esc(direct || '')}">直链</button></div></div>`;
+  const kind = x.skinKind === 'cape' ? 'cape' : 'skin';
+  const back = x.elytra ? 'elytra' : 'cape';
+  return `<div class="card skincard"><a href="${href}" class="skin3d" data-skin-kind="${kind}" data-back-equipment="${back}" data-srcs="${esc(JSON.stringify(srcs))}"><img class="skin3dimg" src="${esc(skinStill(x, env))}" alt="3D 预览" loading="lazy"><span class="skin3dbadge">3D</span></a><h3>${esc(cut(x.title, 22))}</h3><div class="row">${badge(x.local ? (x.variant === 'slim' ? '纤细' : '经典') : (x.skinKind === 'cape' ? (x.elytra ? '鞘翅披风' : '披风') : '推荐'), x.local ? 'b' : 'c')}${x.cat_name ? badge(x.cat_name) : ''}${x.likes ? `<span class="tiny muted">${fmtNum(x.likes)} 赞</span>` : ''}</div><div class="row" style="margin-top:11px"><a class="btn btn-sm btn-primary" data-no-spa href="${esc(dl)}">下载</a><button class="btn btn-sm" data-copy="${esc(direct || '')}">直链</button></div></div>`;
 }
 
 export async function home(ctx) {
@@ -161,8 +165,8 @@ export async function mePage(ctx) {
   const role = isOwner(ctx) ? '站长' : u.role === 'admin' ? '管理员' : '成员';
   const body = `<div class="row" style="margin-bottom:22px"><span class="avatar" style="width:58px;height:58px;font-size:22px">${u.avatar ? `<img class="avatar" src="${esc(u.avatar)}" width="58" height="58" alt="">` : esc(String(u.username).slice(0, 1).toUpperCase())}</span><div><h2 style="margin:0">${esc(u.username)} ${titleHtml(u, u.id)}</h2><div class="muted small">${esc(u.email || '')} · ${srcLabel(u.provider)} · ${esc(role)} · 加入于 ${timeAgo(u.created_at)}</div></div></div>
 <div class="row" style="margin-bottom:20px">${isOwner(ctx) ? '<a class="btn btn-sm btn-ghost" href="/admin">后台</a>' : ''}<form method="post" action="/auth/logout" style="margin:0"><button class="btn btn-sm btn-ghost" data-no-spa type="submit">退出登录</button></form></div>
+<details class="fold avatarfold"><summary>更换头像</summary><div class="foldbody"><div class="field" data-upload="avatar"><label>头像图片（最大 3MB）</label><div class="grid g2"><select name="bucket_id">${(await bucketOptions(ctx, 'mod'))[0].map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('')}</select><input type="file" accept="image/png,image/jpeg,image/webp,image/gif"></div><div class="hint" data-upload-status></div><div class="progress"><i></i></div></div></div></details>
 <details class="fold profilefold"><summary>修改个人资料</summary><div class="foldbody"><form method="post" action="/api/me/profile" data-json-form><input type="hidden" name="_csrf" value="${esc(await csrfToken(ctx))}">
-<input type="hidden" name="_csrf" value="${esc(await csrfToken(ctx))}">
 <div class="field"><label>用户名</label><input name="username" value="${esc(u.username)}" ${u.provider !== 'local' ? 'disabled' : ''}></div>
 ${u.provider === 'local' ? `<div class="grid g2"><div class="field"><label>当前密码</label><input type="password" name="current_password" autocomplete="current-password"></div><div class="field"><label>新密码</label><input type="password" name="password" autocomplete="new-password"></div><div class="field"><label>确认密码</label><input type="password" name="confirm" autocomplete="new-password"></div></div>` : ''}
 <div class="field"><label>新邮箱</label><div class="row" style="gap:8px;flex-wrap:nowrap"><input type="email" name="email" value="${esc(u.email || '')}" style="flex:1;min-width:0"><button class="btn btn-sm" type="button" data-send-code="email">获取验证码</button></div></div>
@@ -242,7 +246,7 @@ export async function modEdit(ctx) {
   const body = `<div style="max-width:880px"><h1>编辑模组</h1><form method="post" class="panel" action="/api/mods/${m.id}/edit" data-json-form><input type="hidden" name="_csrf" value="${esc(await csrfToken(ctx))}">
 ${field({ label: '名称', name: 'title', required: true, value: m.title })}
 ${field({ label: '简介', name: 'summary', value: m.summary })}
-<div class="grid g2"><div>${field({ label: '分类', name: 'category_id', options: [['', '未分类'], ...cats.map(c => [c.id, c.name])], value: m.category_id || '' })}</div><div>${field({ label: '运行环境', name: 'environment', options: [['both', '客户端 + 服务端'], ['client', '仅客户端'], ['server', '仅服务端']], value: m.environment || 'both' })}</div></div>
+<div class="grid g2"><div>${field({ label: '分类', name: 'category_id', options: [['', '未分类'], ...cats.map(c => [c.id, c.name])], value: m.category_id || '' })}</div><div>${field({ label: '运行环境', name: 'environment', options: [['both', '客户端/服务器需装'], ['client', '客户端需装'], ['server', '服务器需装']], value: m.environment || 'both' })}</div></div>
 <div class="grid g2"><div>${field({ label: '加载器（逗号分隔）', name: 'loaders', value: jparse(m.loaders, []).join(', ') })}</div><div>${field({ label: 'MC 版本（逗号分隔）', name: 'mc_versions', value: jparse(m.mc_versions, []).join(', ') })}</div></div>
 ${field({ label: '详情（Markdown）', name: 'body', textarea: true, value: m.body })}
 <div class="row"><button class="btn btn-primary" type="submit">保存修改</button><a class="btn btn-sm" href="/mods/${encodeURIComponent(m.slug)}">取消</a></div></form></div>`;
@@ -312,7 +316,7 @@ export async function modsPublish(ctx) {
 <form method="post" class="panel" action="/api/mods" data-json-form><input type="hidden" name="_csrf" value="${esc(await csrfToken(ctx))}">
 <div class="grid g2"><div>${field({ label: '名称', name: 'title', required: true, placeholder: '模组显示名称' })}</div><div>${field({ label: '自定义路径（可选）', name: 'slug', placeholder: '留空自动生成' })}</div></div>
 ${field({ label: '简介', name: 'summary', placeholder: '一句话介绍' })}
-<div class="grid g2"><div>${field({ label: '分类', name: 'category_id', options: [['', '未分类'], ...cats.map(c => [c.id, c.name])] })}</div><div>${field({ label: '运行环境', name: 'environment', options: [['both', '客户端 + 服务端'], ['client', '仅客户端'], ['server', '仅服务端']] })}</div></div>
+<div class="grid g2"><div>${field({ label: '分类', name: 'category_id', options: [['', '未分类'], ...cats.map(c => [c.id, c.name])] })}</div><div>${field({ label: '运行环境', name: 'environment', options: [['both', '客户端/服务器需装'], ['client', '客户端需装'], ['server', '服务器需装']] })}</div></div>
 <div class="grid g3"><div>${field({ label: '版本标签', name: 'version_label', value: '1.0.0' })}</div><div>${field({ label: '加载器（逗号分隔）', name: 'loaders', placeholder: 'forge,fabric' })}</div><div>${field({ label: 'MC 版本（逗号分隔）', name: 'mc_versions', placeholder: '1.20.1,1.21' })}</div></div>
 ${field({ label: '详情（Markdown）', name: 'body', textarea: true, placeholder: '更新日志、使用说明、依赖…' })}
 <div class="field" data-upload="mod"><label>模组文件（预签名直传）</label><div class="grid g2"><select name="bucket_id">${bo.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('')}</select><input type="file" accept=".jar,.zip,.mrpack"></div><div class="hint" data-upload-status></div><div class="progress"><i></i></div></div>
@@ -321,6 +325,8 @@ ${field({ label: '或直接填写文件直链', name: 'file_url', placeholder: '
 <button class="btn btn-primary" type="submit">提交发布</button></form></div>`;
   return await page(ctx, { title: '发布模组', crumb: '模组', activePath: '/mods', body });
 }
+
+const ENV_LABEL = { both: '客户端/服务器需装', client: '客户端需装', server: '服务器需装' };
 
 function cmpVer(a, b) {
   const x = String(a).split(/[.\-+]/).map(v => /^\d+$/.test(v) ? Number(v) : v);
@@ -372,14 +378,14 @@ function versionFolds(files) {
   }
   const arr = [...groups.values()].sort((a, b) => cmpVer(b.mc, a.mc) || String(a.ld).localeCompare(String(b.ld)));
   if (!arr.length) return empty('暂无文件');
-  arr.forEach(g => g.files.sort((a, b) => b.ts - a.ts || b.id.localeCompare(a.id)));
+  arr.forEach(g => g.files.sort((a, b) => cmpVer(b.ver || b.label, a.ver || a.label) || b.ts - a.ts || String(b.id).localeCompare(String(a.id))));
   const vers = [...new Set(files.flatMap(f => f.mc).filter(x => /^\d/.test(String(x))))].sort(cmpVer);
   const lds = [...new Set(files.flatMap(f => f.loaders))].filter(Boolean);
   const envs = [...new Set(files.map(f => f.env))].filter(Boolean);
-  const envLabel = { both: '客户端+服务端', client: '仅客户端', server: '仅服务端' };
+  const envLabel = ENV_LABEL;
   const sel = (k, label, list, labels) => `<select data-dl-${k}><option value="">${label}</option>${list.map(v => `<option value="${esc(v)}">${esc(labels?.[v] || v)}</option>`).join('')}</select>`;
   const envPick = `<select data-dl-env><option value="">客户端/服务端</option><option value="client">客户端</option><option value="server">服务器</option></select>`;
-  return `<div class="dlarea"><div class="dltools"><label class="dlcheck"><input type="checkbox" data-dl-official> 仅展示 MC 正式版</label><div class="dlselects">${sel('version', '全部版本', vers)}${sel('loader', '全部加载器', lds)}${envPick}</div></div><div class="vfoldlist">${arr.map((g, i) => `<details class="fold vfold" ${i === 0 ? 'open' : ''}>
+  return `<div class="dlarea"><div class="dltools"><label class="dlcheck"><input type="checkbox" data-dl-official> 仅展示 MC 正式版</label><div class="dlselects">${sel('version', '全部版本', vers)}${sel('loader', '全部加载器', lds)}${envPick}</div></div><div class="vfoldlist">${arr.map((g) => `<details class="fold vfold">
 <summary><span class="vfmc">${esc(g.mc)}</span><span class="vfloader">${badge(g.ld, 'b')}</span><span class="tiny muted">${g.files.length} 个文件</span><span class="tiny muted">${g.files[0].ts ? timeAgo(Math.floor(g.files[0].ts / 1000)) : ''}</span></summary>
 <div class="foldbody"><div class="list">${g.files.map(f => `<div class="item vfile" data-ver="${esc(f.ver)}" data-loader="${esc(f.loaders.join(' '))}" data-env="${esc(f.env)}"><div class="body"><h3 class="vname">${verHtml(`[${g.mc}] ${f.label}${f.file ? ` · ${f.file}` : ''}`)}</h3><p>${fmtNum(f.downloads)} 下载 · ${f.ts ? timeAgo(Math.floor(f.ts / 1000)) : '—'} · ${f.stable} · ${fmtSize(f.size)}</p></div><div class="vfileacts">${f.direct ? `<button class="btn btn-sm" data-copy="${esc(f.direct)}">直链</button>` : ''}${f.url ? `<a class="btn btn-sm btn-primary" data-no-spa download href="${esc(f.url)}"${/^https?:/.test(f.url) ? ' target="_blank" rel="noopener"' : ''}>下载</a>` : badge('无直链', 'w')}</div></div>`).join('')}</div></div>
 </details>`).join('')}</div></div>`;
@@ -391,12 +397,12 @@ export async function modsDetail(ctx) {
   if (m.status !== 'approved' && !isAdmin(ctx) && ctx.user?.id !== m.user_id) return await notFound(ctx);
   const files = await ctx.database.all('SELECT * FROM mod_files WHERE mod_id=? ORDER BY id DESC', [m.id]);
   const loaders = jparse(m.loaders, []), versions = jparse(m.mc_versions, []);
-  const env = { both: '客户端 + 服务端', client: '仅客户端', server: '仅服务端' }[m.environment || 'both'];
+  const env = ENV_LABEL[m.environment || 'both'];
   const body = `<div class="split"><div>
 <div class="panel"><div class="row"><div style="width:76px;flex:none"><img class="thumb" style="aspect-ratio:1/1" src="${esc(m.icon_url || '')}" alt=""></div><div><div class="row" style="margin-bottom:6px">${badge(srcLabel(m.source), m.source === 'upload' ? 'b' : 'c')}${m.cat_name ? badge(m.cat_name) : ''}${badge(m.status === 'approved' ? '已发布' : m.status, m.status === 'approved' ? 'g' : 'w')}</div><h1 style="margin:0 0 6px;font-size:22px">${esc(m.title)}</h1><div class="muted small">${esc(m.summary)}</div><div class="tiny muted" style="margin-top:6px">${esc(m.username || '')} · 更新于 ${timeAgo(m.updated_at)} · ${fmtNum(m.downloads)} 次下载</div></div></div></div>
 <div class="panel" style="margin-top:14px"><h3 style="margin:0 0 12px">项目信息</h3><div class="grid g2">
 <div><div class="tiny muted">支持的 MC 版本</div><div class="row" style="margin-top:7px">${versions.length ? versions.slice(0, 14).map(x => badge(x, 'c')).join('') : badge('未标注', 'w')}</div></div>
-<div><div class="tiny muted">客户端 / 服务端</div><div class="row" style="margin-top:7px">${badge(env, 'g')}</div></div>
+<div><div class="tiny muted">需安装端</div><div class="row" style="margin-top:7px">${badge(env, 'g')}</div></div>
 <div><div class="tiny muted">加载器</div><div class="row" style="margin-top:7px">${loaders.length ? loaders.map(x => badge(x, 'b')).join('') : badge('通用', 'w')}</div></div>
 <div><div class="tiny muted">核心类型</div><div class="row" style="margin-top:7px">${badge(m.source === 'upload' ? '本地上传' : srcLabel(m.source), 'b')}${badge(m.cat_name || '未分类')}</div></div>
 </div></div>
@@ -420,13 +426,15 @@ ${sectionHead('下载 / 版本文件')}${versionFolds(normalizeFiles(files, sour
 }
 
 async function skinItems(ctx) {
+  const cat0 = ctx.query.get('category') || '';
+  const capeCat = cat0 === 'cape' || cat0 === '披风';
   const [local, featured] = await Promise.all([
-    skinSearch(ctx, { limit: 40, category: ctx.query.get('category') || '', q: ctx.query.get('q') || '' }),
-    littleskinFeatured(ctx.env, 20, Math.max(1, Number(ctx.query.get('page') || 1))),
+    skinSearch(ctx, { limit: 40, category: capeCat ? '' : cat0, q: ctx.query.get('q') || '' }),
+    littleskinFeatured(ctx.env, 20, Math.max(1, Number(ctx.query.get('page') || 1)), capeCat ? 'cape' : 'skin'),
   ]);
   return [
     ...local.items.map(x => ({ ...x, local: true })),
-    ...featured.map(f => ({ local: false, tid: f.tid, name: f.name, title: f.name, id: `ls-${f.tid}`, avatar3d: f.avatar3d, likes: f.likes, downloads: 0 })),
+    ...featured.map(f => ({ local: false, tid: f.tid, name: f.name, title: f.name, id: `ls-${f.tid}`, avatar3d: f.avatar3d, likes: f.likes, downloads: 0, skinKind: f.type === 'cape' ? 'cape' : 'skin', elytra: !!f.elytra })),
   ];
 }
 
@@ -434,11 +442,12 @@ export async function skinsIndex(ctx) {
   const items = await skinItems(ctx);
   const cats = await categories(ctx, 'skin');
   const cat = ctx.query.get('category') || '', q = ctx.query.get('q') || '';
-  const tabs = `<a href="/skins" class="${!cat ? 'on' : ''}">全部</a>` + cats.map(c => `<a href="/skins?category=${encodeURIComponent(c.slug)}" class="${cat === c.slug || cat === c.name ? 'on' : ''}">${esc(c.name)}</a>`).join('');
+  const capeOn = cat === 'cape' || cat === '披风';
+  const tabs = `<a href="/skins" class="${!cat ? 'on' : ''}">全部</a>` + cats.map(c => `<a href="/skins?category=${encodeURIComponent(c.slug)}" class="${cat === c.slug || cat === c.name ? 'on' : ''}">${esc(c.name)}</a>`).join('') + `<a href="/skins?category=cape" class="${capeOn ? 'on' : ''}">披风</a>`;
   const active = (cat ? 1 : 0) + (q ? 1 : 0);
   const fold = `<details class="filterfold" ${active || ['category', 'q'].some(k => ctx.query.has(k)) ? 'open' : ''}><summary><span>筛选${active ? badge(`${active} 项条件`, 'b') : ''}</span><span class="tiny muted">${active ? '收起' : '展开设置条件'}</span></summary>
 <form class="filters skinfilters" method="get" action="/skins" data-spa-form><input type="hidden" name="q" value="${esc(q)}">
-<div><label>分类</label><select name="category"><option value="">全部分类</option>${cats.map(c => `<option value="${esc(c.slug)}" ${cat === c.slug || cat === c.name ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>
+<div><label>分类</label><select name="category"><option value="">全部分类</option>${cats.map(c => `<option value="${esc(c.slug)}" ${cat === c.slug || cat === c.name ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}<option value="cape" ${capeOn ? 'selected' : ''}>披风</option></select></div>
 <div><label>操作</label><button class="btn btn-primary" type="submit">筛选</button></div></form></details>`;
   const body = `<div class="between" style="margin-bottom:12px"><div><h1 style="margin:0">皮肤库</h1><div class="muted small">${items.length} 个材质</div></div><a class="btn btn-primary btn-sm" href="/skins/publish">发布皮肤</a></div>
 ${searchBar('/skins', q, '搜索皮肤…', { category: cat })}${fold}<div class="tabs">${tabs}</div>
@@ -480,11 +489,14 @@ export async function littleSkinDetail(ctx) {
   const name = ctx.params.name;
   const isTid = /^\d+$/.test(name);
   const b = String(ctx.env.BASE_URL || '').replace(/\/$/, '');
-  const srcs = skinSources({ tid: name, name }, ctx.env);
+  const capeMode = ctx.query.get('type') === 'cape';
+  const elytra = ctx.query.get('elytra') === '1';
+  const srcs = skinSources({ tid: name, name, skinKind: capeMode ? 'cape' : 'skin' }, ctx.env);
+  const still = capeMode ? `/tex/cape/${encodeURIComponent(name)}` : `/tex/preview/${encodeURIComponent(name)}`;
   const dl = littleskinUrl(ctx.env, 'raw', name);
   const direct = littleskinUrl(ctx.env, 'raw', name);
-  const label = isTid ? `推荐皮肤 #${name}` : name;
-  const body = `<div class="split"><div><div class="panel"><div class="grid g2" style="align-items:center"><div class="skin3d skin3dlg" data-srcs="${esc(JSON.stringify(srcs))}" ><img class="skin3dimg" src="/tex/preview/${encodeURIComponent(name)}" alt="3D 预览"><span class="skin3dbadge">3D</span></div><div><div class="row">${badge('LittleSkin', 'c')}${badge('实时拉取', 'g')}${isTid ? badge('推荐', 'b') : ''}</div><h1 style="margin:14px 0 6px;font-size:22px">${esc(label)}</h1><div class="row" style="margin-top:14px"><a class="btn btn-primary" data-no-spa download href="${esc(dl)}" target="_blank" rel="noopener">下载 PNG</a><button class="btn" data-copy="${esc(direct)}">复制直链</button></div></div></div></div>
+  const label = isTid ? `推荐${capeMode ? (elytra ? '鞘翅披风' : '披风') : '皮肤'} #${name}` : name;
+  const body = `<div class="split"><div><div class="panel"><div class="grid g2" style="align-items:center"><div class="skin3d skin3dlg" data-skin-kind="${capeMode ? 'cape' : 'skin'}" data-back-equipment="${elytra ? 'elytra' : 'cape'}" data-srcs="${esc(JSON.stringify(srcs))}" ><img class="skin3dimg" src="${esc(still)}" alt="3D 预览"><span class="skin3dbadge">3D</span></div><div><div class="row">${badge('LittleSkin', 'c')}${badge('实时拉取', 'g')}${isTid ? badge('推荐', 'b') : ''}</div><h1 style="margin:14px 0 6px;font-size:22px">${esc(label)}</h1><div class="row" style="margin-top:14px"><a class="btn btn-primary" data-no-spa download href="${esc(dl)}" target="_blank" rel="noopener">下载 PNG</a><button class="btn" data-copy="${esc(direct)}">复制直链</button></div></div></div></div>
 ${sectionHead('API 地址')}<div class="list"><div class="item"><div class="body"><h3 class="mono small">${esc(`${b}/skin/${encodeURIComponent(name)}.png`)}</h3><p>可直接用于启动器、皮肤 Mod 或插件</p></div><button class="btn btn-sm" data-copy="${esc(`${b}/skin/${encodeURIComponent(name)}.png`)}">复制</button></div></div></div>
 <aside class="sidebox"><div class="muted small">数据源</div><a class="btn btn-sm" style="margin-top:14px" href="/skins">返回皮肤库</a></aside></div>`;
   return await page(ctx, { title: label, crumb: '皮肤', activePath: '/skins', body });

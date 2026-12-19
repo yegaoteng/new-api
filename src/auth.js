@@ -264,6 +264,26 @@ function fld(label, name, type, placeholder = '') {
   return `<div class="field"><label>${esc(label)}</label><input type="${type}" name="${name}" ${name === 'password' || name === 'confirm' || name === 'code' ? '' : 'required'} placeholder="${esc(placeholder)}" autocomplete="${type === 'password' ? 'new-password' : type === 'email' ? 'email' : 'username'}"></div>`;
 }
 
+export async function saveAvatar(ctx) {
+  const b = await readBody(ctx);
+  const g = await gate();
+  if (g) return g;
+  if (!ctx.user) return fail(ctx, 'login_required', 401);
+  const url = String(b.url || '').trim();
+  const key = String(b.key || '').trim();
+  // 只允许本站存储桶返回的直链，且必须由 avatars/ 前缀生成
+  let ok = false;
+  try {
+    const u = new URL(url);
+    ok = (u.protocol === 'https:' || u.protocol === 'http:') && key.startsWith('avatars/') && (u.pathname.includes(key) || url.includes(key));
+  } catch { ok = false; }
+  if (!ok) return fail(ctx, 'invalid_avatar', 400);
+  await ctx.database.run('UPDATE users SET avatar=? WHERE id=?', [url.slice(0, 800), ctx.user.id]);
+  ctx.user.avatar = url.slice(0, 800);
+  await audit(ctx, 'profile:avatar', key);
+  return ctx.json({ ok: true, avatar: url.slice(0, 800) });
+}
+
 export async function listNotifications(ctx) {
   if (!ctx.user) return ctx.json({ ok: false, error: 'login_required' }, 401);
   const items = await ctx.database.all('SELECT id,title,body,read_at,created_at FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 8', [ctx.user.id]);

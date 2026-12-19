@@ -69,6 +69,8 @@ r.post('/api/auth/login', apiWrap(auth.login));
 r.post('/api/auth/reset', apiWrap(auth.resetPassword));
 r.post('/api/me/profile', apiWrap(auth.updateProfile));
 r.post('/api/mail/read', apiWrap(auth.readMail));
+r.post('/api/mail/delete', apiWrap(appearance.deleteMail));
+r.post('/api/me/avatar', apiWrap(auth.saveAvatar));
 r.post('/api/appearance/save', apiWrap(appearance.saveAppearance));
 r.post('/api/appearance/palette', apiWrap(appearance.setPalette));
 r.post('/api/appearance/title', apiWrap(appearance.setTitle));

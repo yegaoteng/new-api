@@ -23,18 +23,34 @@ function localItem(m) {
   };
 }
 
+function fuzzyParts(q) {
+  const s = String(q || '').trim();
+  if (!s) return [];
+  const out = new Set([s, s.replace(/\s+/g, '')]);
+  const cjk = s.replace(/[^\u4e00-\u9fa5]/g, '');
+  if (cjk.length >= 2) for (let i = 0; i < cjk.length - 1; i++) out.add(cjk.slice(i, i + 2));
+  else if (cjk.length === 1) out.add(cjk);
+  return [...out].filter(Boolean).slice(0, 8);
+}
+
+function cjkQuery(q) { return /[\u4e00-\u9fa5]/.test(String(q || '')); }
+
 export async function aggregateSearch(ctx, o = {}) {
   const size = Math.min(50, Math.max(1, Number(o.limit || 20)));
   const page = Math.max(1, Number(o.page || o.group || 1));
   const offset = (page - 1) * size;
-  const src = o.source || 'local';
+  const src = cjkQuery(o.q) ? 'local' : (o.source || 'local');
   const sortIndex = ({ hot: 'downloads', new: 'newest', mix: 'relevance' })[o.sort] || 'relevance';
   const effIndex = o.index && o.index !== 'relevance' ? o.index : sortIndex;
   const items = [];
   let total = 0;
   if (src === 'local' || src === 'all') {
     const w = ["m.status='approved'"], b = [];
-    if (o.q) { w.push('(m.title LIKE ? OR m.summary LIKE ? OR m.tags LIKE ?)'); const q = `%${o.q}%`; b.push(q, q, q); }
+    if (o.q) {
+      const parts = fuzzyParts(o.q);
+      w.push('(' + parts.map(() => '(m.title LIKE ? OR m.summary LIKE ? OR m.tags LIKE ?)').join(' OR ') + ')');
+      for (const p of parts) { const q = `%${p}%`; b.push(q, q, q); }
+    }
     if (o.category) { w.push('(c.slug=? OR c.name=?)'); b.push(o.category, o.category); }
     const safe = v => /^[A-Za-z0-9._+\- ]{1,40}$/.test(String(v || ''));
     if (o.loader && safe(o.loader)) { w.push('m.loaders LIKE ?'); b.push(`%"${o.loader}"%`); }

@@ -47,21 +47,24 @@ export async function saveBucket(ctx, data) {
   if (Number(data.is_default)) await ctx.database.run('UPDATE buckets SET is_default=0');
   if (data.id) {
     await ctx.database.run(
-      'UPDATE buckets SET label=?,name=?,endpoint=?,region=?,access_key_id=?,secret_enc=?,force_path_style=?,public_base_url=?,kind=?,is_default=?,status=? WHERE id=?',
-      [data.label, data.name, data.endpoint, data.region || 'auto', data.access_key_id, enc, Number(data.force_path_style) ? 1 : 0, data.public_base_url || '', data.kind || 'both', Number(data.is_default) ? 1 : 0, data.status || 'active', Number(data.id)]
+      'UPDATE buckets SET label=?,name=?,endpoint=?,region=?,access_key_id=?,secret_enc=?,force_path_style=?,public_base_url=?,url_style=?,kind=?,is_default=?,status=? WHERE id=?',
+      [data.label, data.name, data.endpoint, data.region || 'auto', data.access_key_id, enc, Number(data.force_path_style) ? 1 : 0, data.public_base_url || '', ['path','filename'].includes(data.url_style) ? data.url_style : 'path', data.kind || 'both', Number(data.is_default) ? 1 : 0, data.status || 'active', Number(data.id)]
     );
     return Number(data.id);
   }
   const r = await ctx.database.run(
-    'INSERT INTO buckets(label,name,endpoint,region,access_key_id,secret_enc,force_path_style,public_base_url,kind,is_default,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
-    [data.label, data.name, data.endpoint, data.region || 'auto', data.access_key_id, enc, Number(data.force_path_style) ? 1 : 0, data.public_base_url || '', data.kind || 'both', Number(data.is_default) ? 1 : 0, 'active', Math.floor(Date.now() / 1000)]
+    'INSERT INTO buckets(label,name,endpoint,region,access_key_id,secret_enc,force_path_style,public_base_url,url_style,kind,is_default,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    [data.label, data.name, data.endpoint, data.region || 'auto', data.access_key_id, enc, Number(data.force_path_style) ? 1 : 0, data.public_base_url || '', ['path','filename'].includes(data.url_style) ? data.url_style : 'path', data.kind || 'both', Number(data.is_default) ? 1 : 0, 'active', Math.floor(Date.now() / 1000)]
   );
   return r?.meta?.last_row_id;
 }
 
 export async function publicUrl(ctx, bucket, key, expires = 3600) {
   if (bucket?.public_base_url) {
-    return `${bucket.public_base_url.replace(/\/$/, '')}/${key.split('/').map(encodeURIComponent).join('/')}`;
+    const base = bucket.public_base_url.replace(/\/$/, '');
+    // filename：部分 CDN 只认「域名/文件名」，不带 skins/202612/ 前缀
+    if (bucket.url_style === 'filename') return `${base}/${encodeURIComponent(key.split('/').pop())}`;
+    return `${base}/${key.split('/').map(encodeURIComponent).join('/')}`;
   }
   if (!bucket) return null;
   return await presignS3(cfg(bucket), { method: 'GET', key, expires });
@@ -74,12 +77,12 @@ export function safeName(name) {
 export function objectKey(kind, name, hash) {
   const d = new Date();
   const p = `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
-  const prefix = kind === 'skin' ? 'skins' : kind === 'media' ? 'media' : 'mods';
+  const prefix = kind === 'skin' ? 'skins' : kind === 'media' ? 'media' : kind === 'avatar' ? 'avatars' : 'mods';
   return `${prefix}/${p}/${(hash || randomHex(8)).slice(0, 12)}-${safeName(name)}`;
 }
 
 export async function presignUpload(ctx, kind, bucketId, filename, contentType) {
-  const bucket = await getBucket(ctx, bucketId, kind === 'media' ? 'mod' : kind);
+  const bucket = await getBucket(ctx, bucketId, kind === 'media' || kind === 'avatar' ? 'mod' : kind);
   if (!bucket) return null;
   const key = objectKey(kind, filename);
   const url = await presignS3(cfg(bucket), { method: 'PUT', key, expires: 3600 });

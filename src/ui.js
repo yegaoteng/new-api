@@ -95,7 +95,7 @@ input,select,textarea{width:100%;background:var(--surface2);border:1px solid var
 .modrow .mi{width:44px;height:44px;border-radius:10px;object-fit:cover;background:var(--surface2);flex:none}
 .modrow .mt{min-width:0;flex:1}.modrow .mt b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.modrow .mt span{display:block;color:var(--muted);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .modrow .mr{display:flex;align-items:center;gap:7px;flex:none}
-table{width:100%;border-collapse:collapse;font-size:13.5px}th,td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}th{color:var(--muted);font-weight:600;font-size:12.5px}tr:last-child td{border-bottom:0}.tablewrap{overflow-x:auto}
+table{width:100%;min-width:820px;border-collapse:collapse;font-size:13.5px}th,td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}th{color:var(--muted);font-weight:600;font-size:12.5px}tr:last-child td{border-bottom:0}.tablewrap{overflow-x:auto;-webkit-overflow-scrolling:touch;max-width:100%}.tablewrap .mono{white-space:nowrap;overflow-wrap:normal}.tablewrap td .row{flex-wrap:nowrap}
 .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px}.tabs a{padding:7px 13px;border-radius:10px;background:var(--surface);border:1px solid var(--line);font-size:13.5px;color:var(--muted)}.tabs a.on{background:linear-gradient(120deg,rgba(139,124,255,.3),rgba(42,212,238,.15));color:var(--text);border-color:rgba(139,124,255,.55)}
 .pager{display:flex;gap:7px;justify-content:center;margin:22px 0;flex-wrap:wrap}.pager a,.pager span{padding:7px 13px;border-radius:10px;background:var(--surface);border:1px solid var(--line);font-size:13px}.pager .on{background:var(--brand);border-color:transparent;color:#fff}
 .filters{display:grid;grid-template-columns:2fr 1fr 1fr 1fr auto;gap:8px;align-items:end;margin-bottom:14px}.modfilters{grid-template-columns:1.6fr repeat(6,minmax(105px,1fr)) auto}.modfilters .btn{height:34px}
@@ -374,6 +374,10 @@ return fetch(j.uploadUrl,{method:'PUT',headers:{'content-type':f.type||'applicat
 return f.arrayBuffer().then(function(buf){return crypto.subtle.digest('SHA-512',buf).then(function(h){return{j:j,sha:Array.from(new Uint8Array(h)).map(function(x){return x.toString(16).padStart(2,'0')}).join('')};});});
 }).then(function(o){
 bar.style.width='100%';
+if(kind==='avatar'){
+status.textContent='正在保存头像…';
+return fetch('/api/me/avatar',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','accept':'application/json','x-prism-api':'1'},body:JSON.stringify({url:o.j.directUrl,key:o.j.key})}).then(function(x){return x.json();}).then(function(j){if(!j.ok)throw new Error(errmsg(j));status.textContent='头像已更新';nav('/me');});
+}
 put('object_key',o.j.key);put('bucket_id_hidden',o.j.bucketId);put('direct_url',o.j.directUrl);put('file_name',f.name);put('file_size',f.size);put('sha512',o.sha);put('hash',o.sha.slice(0,32));
 status.textContent='已上传：'+f.name;toast('上传完成，可提交发布');
 }).catch(function(e){status.textContent='上传失败：'+e.message;bar.style.width='0';toast(e.message);});
@@ -406,7 +410,7 @@ if(!form.hasAttribute('data-native-retry')&&(j.error==='bad_response'||j.error==
 done();toast('响应异常，正在重试');form.setAttribute('data-native-retry','1');
 setTimeout(function(){try{HTMLFormElement.prototype.submit.call(form);}catch(e){toast(errmsg(j));}},420);return;}
 toast(errmsg(j));done();if(!form.hasAttribute('data-json-stay'))nav(handleBack);return;}
-if(isHandle){toast('已处理：'+(j.label||'驳回'));}
+if(isHandle){toast('已处理：'+(j.label||'驳回'));done();nav(handleBack);return;}
 else if(String(form.action||'').indexOf('/api/reports')>=0){toast('举报已提交');}
 else if(form.hasAttribute('data-json-stay')){toast('已提交');}
 if(form.hasAttribute('data-json-stay')){done();return;}
@@ -443,7 +447,7 @@ return el.dataset.tex?[el.dataset.tex]:[];
 }
 function fetchTex(srcs,i){
 if(i>=srcs.length)return Promise.reject(new Error('tex_exhausted'));
-return fetch(srcs[i],{mode:'cors',credentials:'omit'}).then(function(r){
+return fetch(srcs[i],{mode:'cors',credentials:'omit',cache:'force-cache'}).then(function(r){
 if(!r.ok)throw new Error('bad_status');return r.arrayBuffer();
 }).then(function(buf){
 var u=new Uint8Array(buf);
@@ -452,7 +456,7 @@ return URL.createObjectURL(new Blob([buf],{type:'image/png'}));
 }).catch(function(){return fetchTex(srcs,i+1);});
 }
 function unmountSkins(){
-skinViewers.forEach(function(o){try{o.v.dispose();}catch(e){}try{o.cv.remove();}catch(e){}if(o.blob)URL.revokeObjectURL(o.blob);});
+skinViewers.forEach(function(o){try{o.v.dispose();}catch(e){}try{o.cv.remove();}catch(e){}(o.blobs||[o.blob]).forEach(function(u){if(u)try{URL.revokeObjectURL(u);}catch(e){}});});
 skinViewers=[];
 if(skinIO){skinIO.disconnect();skinIO=null;}
 }
@@ -460,7 +464,7 @@ function dropSkin(el){
 var i=skinViewers.findIndex(function(o){return o.el===el;});
 if(i<0)return;
 var o=skinViewers[i];try{o.v.dispose();}catch(e){}try{o.cv.remove();}catch(e){}
-if(o.blob)URL.revokeObjectURL(o.blob);
+(o.blobs||[o.blob]).forEach(function(u){if(u)try{URL.revokeObjectURL(u);}catch(e){}});
 skinViewers.splice(i,1);delete el.dataset.mounted;
 var m=el.querySelector('.skin3dmsg');if(m)m.hidden=true;
 el.classList.remove('has3d');
@@ -480,15 +484,27 @@ v.autoRotate=true;v.autoRotateSpeed=.6;
 if(v.globalLight)v.globalLight.intensity=3;
 if(v.cameraLight)v.cameraLight.intensity=.6;
 if(S.WalkingAnimation)try{v.animation=new S.WalkingAnimation();}catch(e){}
-var rec={el:el,cv:cv,v:v,blob:null};
+var rec={el:el,cv:cv,v:v,blobs:[]};
 skinViewers.push(rec);
-fetchTex(texSources(el),0).then(function(url){
-if(!el.isConnected){URL.revokeObjectURL(url);return dropSkin(el);}
-var lp;try{lp=v.loadSkin(url,{model:'auto-detect'});}catch(e){lp=v.loadSkin(url);}
+var capeMode=el.dataset.skinKind==='cape';
+var finish=function(){if(!el.isConnected)return dropSkin(el);cv.style.opacity='1';el.classList.add('has3d');if(msg)msg.hidden=true;};
+var tex=fetchTex(texSources(el),0);
+var base=capeMode?fetchTex(['/tex/default/1'],0):null;
+Promise.all([base,tex]).then(function(a){
+if(!el.isConnected){a.forEach(function(u){if(u)URL.revokeObjectURL(u);});return dropSkin(el);}
+var skinUrl=a[0],capeUrl=a[1];
+if(skinUrl)rec.blobs.push(skinUrl);
+if(capeUrl)rec.blobs.push(capeUrl);
+if(capeMode){
+var lp;try{lp=v.loadSkin(skinUrl,{model:'auto-detect'});}catch(e){lp=v.loadSkin(skinUrl);}
 return Promise.resolve(lp).then(function(){
-if(!el.isConnected)return dropSkin(el);
-rec.blob=url;cv.style.opacity='1';el.classList.add('has3d');if(msg)msg.hidden=true;
+var eq=el.dataset.backEquipment==='elytra'?'elytra':'cape';
+try{v.loadCape(capeUrl,{backEquipment:eq});}catch(e){try{v.loadCape(capeUrl);}catch(x){}}
+finish();
 });
+}
+var lp2;try{lp2=v.loadSkin(capeUrl,{model:'auto-detect'});}catch(e){lp2=v.loadSkin(capeUrl);}
+return Promise.resolve(lp2).then(finish);
 }).catch(function(){dropSkin(el);showSkinRetry(el);});
 }catch(e){try{cv.remove();}catch(x){}delete el.dataset.mounted;showSkinRetry(el);}
 }
@@ -576,9 +592,20 @@ var scdone=spinOn(sc);apiPost('/api/auth/code',{account:acc,purpose:purpose}).th
 if(!j.ok){scdone();if(j.error!=='cooldown')toast(errmsg(j));return;}
 var left=60,iv=setInterval(function(){left--;sc.disabled=left>0;sc.textContent=left>0?left+'s':'获取验证码';if(left<=0)clearInterval(iv);},1000);scdone('60s');sc.disabled=true;}).catch(function(){scdone();});return;}
 var eb=ev.target.closest('[data-egg-btn]');
-if(eb){var ebdone=spinOn(eb);apiPost('/api/appearance/egg',{}).then(function(j){ebdone();if(!j.ok){toast(errmsg(j));return;}
-if(j.unlocked){toast('已解锁头衔：'+j.name);if(location.pathname==='/appearance')nav('/appearance');}
-else toast('彩蛋 '+j.count+'/5');}).catch(function(){ebdone();toast('操作失败');});return;}
+if(eb){var et=Date.now();
+if(!window.__eggT||et-window.__eggT>8000)window.__eggN=0;
+window.__eggT=et;window.__eggN=(window.__eggN||0)+1;
+if(window.__eggN>=5){window.__eggN=0;var ebdone=spinOn(eb);
+apiPost('/api/appearance/egg',{}).then(function(j){ebdone();if(j.ok&&j.unlocked&&location.pathname==='/appearance')nav('/appearance');}).catch(function(){ebdone();});}
+return;}
+var ma=ev.target.closest('[data-mail-check-all]');
+if(ma){var ck=d.querySelectorAll('[data-mail-check]');for(var i=0;i<ck.length;i++)ck[i].checked=ma.checked;return;}
+var md=ev.target.closest('[data-mail-del]');
+if(md){var ids=[];var cc=d.querySelectorAll('[data-mail-check]');for(var q=0;q<cc.length;q++)if(cc[q].checked)ids.push(Number(cc[q].value));
+if(!ids.length){toast('请先选择邮件');return;}
+var mddone=spinOn(md);apiPost('/api/mail/delete',{ids:ids}).then(function(j){mddone();if(j.ok){nav('/mail');}else toast(errmsg(j));}).catch(function(e){mddone();});return;}
+var mc=ev.target.closest('[data-mail-clear]');
+if(mc){var mcdone=spinOn(mc);apiPost('/api/mail/delete',{all:true}).then(function(j){mcdone();if(j.ok)nav('/mail');else toast(errmsg(j));}).catch(function(){mcdone();});return;}
 var mr=ev.target.closest('[data-mail-read]');
 if(mr){var id=Number(mr.getAttribute('data-id')||0);var mrdone=spinOn(mr);apiPost('/api/mail/read',{id:id}).then(function(j){mrdone();if(j.ok)nav('/mail');}).catch(mrdone);return;}
 });
@@ -725,7 +752,7 @@ export async function layout(ctx, o = {}) {
     if (ctx.user) { ctx.headers.set('x-prism-csrf', await csrfToken(ctx)); }
     return `<div class="view-in">${body}</div>`;
   }
-  return `<!doctype html><html lang="zh-CN" data-theme="dark" data-drawer="open"${palAttr} data-whitelist="${esc(wl)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf" content="${csrf}"><meta name="prism-ver" content="32"><link rel="icon" href="${LOGO}"><title>${esc(o.title || s.site_name || 'xfan mc')}</title><style>${CSS}</style><script>${HEAD_INIT}</script></head><body>
+  return `<!doctype html><html lang="zh-CN" data-theme="dark" data-drawer="open"${palAttr} data-whitelist="${esc(wl)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf" content="${csrf}"><meta name="prism-ver" content="34"><link rel="icon" href="${LOGO}"><title>${esc(o.title || s.site_name || 'xfan mc')}</title><style>${CSS}</style><script>${HEAD_INIT}</script></head><body>
 <canvas id="prism-bg"></canvas><div class="drawer-scrim"></div>
 <aside class="sidebar"><a class="logo" href="/"><img class="logoimg" src="${LOGO}" alt=""><span>${esc(s.site_name || 'xfan mc')}</span></a><div class="group">导航</div>${navHtml}${staffNav}<div class="drawer-status">正在切换页面…</div><button class="foot" type="button" data-egg-btn>by xfan</button></aside>
 <div class="main"><header class="topbar"><div class="lead"><button class="btn btn-sm btn-ghost navicon" data-drawer-toggle title="展开/收起侧栏"><i></i></button></div><div class="crumb">${esc(crumb)}</div><div class="actions">${mail}<button class="btn btn-sm btn-ghost themeicon" data-theme-toggle title="切换亮暗色"><i></i></button>${account}</div></header>

@@ -1,0 +1,1 @@
+ALTER TABLE buckets ADD COLUMN url_style TEXT NOT NULL DEFAULT 'path';
