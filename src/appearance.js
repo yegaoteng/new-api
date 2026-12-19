@@ -1,5 +1,5 @@
 import { readBody, esc, nowSec, timeAgo } from './core.js';
-import { checkPublicCsrf, csrfToken } from './oauth.js';
+import { csrfToken, loadSession } from './oauth.js';
 import { isOwner } from './oauth.js';
 import { audit, writeSetting } from './db.js';
 import { layout, badge, empty, sectionHead } from './ui.js';
@@ -75,14 +75,15 @@ ${sectionHead('个性化头衔')}<div class="tgrid">${tlist}</div>
   return await page(ctx, { title: '个性化', crumb: '个性化', activePath: '/appearance', body });
 }
 
-async function gate(ctx, body) {
+async function gate(ctx) {
+  if (!ctx.user) await loadSession(ctx);
   if (!ctx.user) return ctx.json({ ok: false, error: 'login_required' }, 401);
-  return await checkPublicCsrf(ctx, body?._csrf || ctx.req.headers.get('x-csrf-token')) ? null : ctx.json({ ok: false, error: 'csrf_invalid' }, 403);
+  return null;
 }
 
 export async function saveAppearance(ctx) {
   const b = await readBody(ctx);
-  const g = await gate(ctx, b);
+  const g = await gate(ctx);
   if (g) return g;
   const palette = paletteOf(b.palette);
   const list = await unlockedTitles(ctx, ctx.user.id, ctx.user.role, Number(ctx.user.id) === 1);
@@ -97,7 +98,7 @@ export async function saveAppearance(ctx) {
 
 export async function setPalette(ctx) {
   const b = await readBody(ctx);
-  const g = await gate(ctx, b);
+  const g = await gate(ctx);
   if (g) return g;
   const v = paletteOf(b.palette);
   await ctx.database.run('UPDATE users SET palette=? WHERE id=?', [v, ctx.user.id]);
@@ -106,7 +107,7 @@ export async function setPalette(ctx) {
 
 export async function setTitle(ctx) {
   const b = await readBody(ctx);
-  const g = await gate(ctx, b);
+  const g = await gate(ctx);
   if (g) return g;
   const v = String(b.title || '');
   const list = await unlockedTitles(ctx, ctx.user.id, ctx.user.role, Number(ctx.user.id) === 1);
@@ -119,7 +120,7 @@ export async function setTitle(ctx) {
 
 export async function unlockEgg(ctx) {
   const b = await readBody(ctx);
-  const g = await gate(ctx, b);
+  const g = await gate(ctx);
   if (g) return g;
   const key = `egg_clicks_${ctx.user.id}`;
   const row = await ctx.database.get('SELECT value FROM settings WHERE key=?', [key]);

@@ -211,7 +211,7 @@ export async function adminAction(ctx) {
   const g = await requireAdmin(ctx);
   if (g) return g;
   const b = await readBody(ctx);
-  if (!(await checkCsrf(ctx, b._csrf))) return ctx.text('403', 403);
+  if (!(await checkCsrf(ctx))) return ctx.text('403', 403);
   const name = ctx.params.name;
   const owner = isOwner(ctx);
   if (!owner && !['review-approve', 'review-reject'].includes(name)) return ctx.text('403', 403);

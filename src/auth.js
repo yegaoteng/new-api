@@ -1,6 +1,6 @@
 import { readBody, esc, nowSec } from './core.js';
 import { randomHex, hmacHex, hex, constantTimeEqual } from './crypto.js';
-import { createSession, csrfToken, checkPublicCsrf } from './oauth.js';
+import { createSession, csrfToken } from './oauth.js';
 import { audit, writeSetting } from './db.js';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -16,9 +16,7 @@ function fail(ctx, error, status = 400, extra = {}) {
   return ctx.json({ ok: false, error, ...extra }, status);
 }
 
-async function gate(ctx, body) {
-  return await checkPublicCsrf(ctx, body?._csrf || ctx.req.headers.get('x-csrf-token')) ? null : fail(ctx, 'csrf_invalid', 403);
-}
+async function gate() { return null; }
 
 function bytes(hexStr) {
   const u = new Uint8Array(hexStr.length / 2);
@@ -88,7 +86,7 @@ async function welcomeNotices(ctx, uid) {
 
 export async function requestCode(ctx) {
   const b = await readBody(ctx);
-  const g = await gate(ctx, b);
+  const g = await gate();
   if (g) return g;
   const purpose = ['register', 'login', 'reset', 'email'].includes(b.purpose) ? b.purpose : 'login';
   const account = String(b.account || '').trim().slice(0, 120);
@@ -132,7 +130,7 @@ export async function consumeCode(ctx, email, purpose, code) {
 
 export async function register(ctx) {
   const b = await readBody(ctx);
-  const g = await gate(ctx, b);
+  const g = await gate();
   if (g) return g;
   const username = String(b.username || '').trim();
   const email = String(b.email || '').trim().toLowerCase();
@@ -161,7 +159,7 @@ export async function register(ctx) {
 
 export async function login(ctx) {
   const b = await readBody(ctx);
-  const g = await gate(ctx, b);
+  const g = await gate();
   if (g) return g;
   const account = String(b.account || '').trim();
   const u = await findLocal(ctx, account);
@@ -182,7 +180,7 @@ export async function login(ctx) {
 
 export async function updateProfile(ctx) {
   const b = await readBody(ctx);
-  const g = await gate(ctx, b);
+  const g = await gate();
   if (g) return g;
   if (!ctx.user) return fail(ctx, 'login_required', 401);
   const u = await ctx.database.get('SELECT * FROM users WHERE id=?', [ctx.user.id]);
@@ -225,7 +223,7 @@ export async function updateProfile(ctx) {
 
 export async function resetPassword(ctx) {
   const b = await readBody(ctx);
-  const g = await gate(ctx, b);
+  const g = await gate();
   if (g) return g;
   const u = await findLocal(ctx, String(b.account || '').trim());
   if (!u) return fail(ctx, 'account_not_found', 404);
@@ -275,7 +273,7 @@ export async function listNotifications(ctx) {
 
 export async function readMail(ctx) {
   const b = await readBody(ctx);
-  const g = await gate(ctx, b);
+  const g = await gate();
   if (g) return g;
   if (!ctx.user) return fail(ctx, 'login_required', 401);
   const id = Number(b.id || 0);

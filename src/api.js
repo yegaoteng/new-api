@@ -1,6 +1,6 @@
 import { readBody, nowSec } from './core.js';
 import { audit } from './db.js';
-import { checkCsrf, isAdmin, isOwner } from './oauth.js';
+import { checkCsrf, isAdmin, isOwner, loadSession } from './oauth.js';
 import { randomHex } from './crypto.js';
 import { banGuard } from './moderation.js';
 import { presignUpload, getBucket, publicUrl } from './s3.js';
@@ -20,9 +20,9 @@ function safeUrl(v) {
   return s;
 }
 
-async function gate(ctx, body) {
+async function gate(ctx) {
+  if (!ctx.user) await loadSession(ctx);
   if (!ctx.user) return fail(ctx, 'login_required', 401);
-  if (!(await checkCsrf(ctx, body?._csrf || ctx.req.headers.get('x-csrf-token')))) return fail(ctx, 'csrf_invalid', 403);
   return null;
 }
 
@@ -58,7 +58,7 @@ export async function apiBuckets(ctx) {
 
 export async function presign(ctx) {
   const b = await readBody(ctx);
-  const g = await gate(ctx, b);
+  const g = await gate(ctx);
   if (g) return g;
   const kind = ['skin', 'mod', 'media'].includes(b.kind) ? b.kind : 'mod';
   const size = Number(b.size || 0);
@@ -72,7 +72,7 @@ export async function presign(ctx) {
 
 export async function createPost(ctx) {
   const b = await readBody(ctx);
-  const g = await gate(ctx, b);
+  const g = await gate(ctx);
   if (g) return g;
   const title = String(b.title || '').trim().slice(0, 120);
   const content = String(b.content || '').trim().slice(0, 20000);
@@ -87,7 +87,7 @@ export async function createPost(ctx) {
 
 export async function createComment(ctx) {
   const b = await readBody(ctx);
-  const g = await gate(ctx, b);
+  const g = await gate(ctx);
   if (g) return g;
   const content = String(b.content || '').trim().slice(0, 5000);
   const p = await ctx.database.get('SELECT * FROM posts WHERE id=?', [Number(b.post_id)]);
@@ -101,7 +101,7 @@ export async function createComment(ctx) {
 
 export async function createMod(ctx) {
   const b = await readBody(ctx);
-  const g = await gate(ctx, b);
+  const g = await gate(ctx);
   if (g) return g;
   const title = String(b.title || '').trim().slice(0, 120);
   const key = String(b.object_key || '').trim();
@@ -133,7 +133,7 @@ export async function createMod(ctx) {
 
 export async function addModFile(ctx) {
   const b = await readBody(ctx);
-  const g = await gate(ctx, b);
+  const g = await gate(ctx);
   if (g) return g;
   const m = await ctx.database.get('SELECT * FROM mods WHERE id=?', [Number(ctx.params.id)]);
   if (!m) return fail(ctx, 'not_found', 404);
@@ -158,7 +158,7 @@ export async function addModFile(ctx) {
 
 export async function createSkin(ctx) {
   const b = await readBody(ctx);
-  const g = await gate(ctx, b);
+  const g = await gate(ctx);
   if (g) return g;
   const title = String(b.title || '').trim().slice(0, 120);
   const key = String(b.object_key || '');
@@ -180,7 +180,7 @@ export async function createSkin(ctx) {
 
 export async function importExternal(ctx) {
   const b = await readBody(ctx);
-  const g = await gate(ctx, b);
+  const g = await gate(ctx);
   if (g) return g;
   if (!isOwner(ctx)) return fail(ctx, 'owner_only', 403);
   const source = b.source === 'curseforge' ? 'curseforge' : 'modrinth';
@@ -378,7 +378,7 @@ export async function littleskinApi(ctx) {
 
 export async function updatePost(ctx) {
   const b = await readBody(ctx);
-  const g = await gate(ctx, b);
+  const g = await gate(ctx);
   if (g) return g;
   const id = Number(ctx.params.id);
   const p = await ctx.database.get('SELECT * FROM posts WHERE id=?', [id]);
@@ -394,7 +394,7 @@ export async function updatePost(ctx) {
 
 export async function deletePost(ctx) {
   const b = await readBody(ctx);
-  const g = await gate(ctx, b);
+  const g = await gate(ctx);
   if (g) return g;
   const id = Number(ctx.params.id);
   const p = await ctx.database.get('SELECT * FROM posts WHERE id=?', [id]);
@@ -410,7 +410,7 @@ export async function deletePost(ctx) {
 
 export async function updateMod(ctx) {
   const b = await readBody(ctx);
-  const g = await gate(ctx, b);
+  const g = await gate(ctx);
   if (g) return g;
   const id = Number(ctx.params.id);
   const m = await ctx.database.get('SELECT * FROM mods WHERE id=?', [id]);
@@ -428,7 +428,7 @@ export async function updateMod(ctx) {
 
 export async function deleteMod(ctx) {
   const b = await readBody(ctx);
-  const g = await gate(ctx, b);
+  const g = await gate(ctx);
   if (g) return g;
   const id = Number(ctx.params.id);
   const m = await ctx.database.get('SELECT * FROM mods WHERE id=?', [id]);

@@ -9,15 +9,15 @@ const UNITS = {
   day: { label: '天', sec: 86400 }, week: { label: '周', sec: 604800 }, month: { label: '月', sec: 2592000 },
 };
 
-const FAIL_MSG = { login_required: '请先登录', csrf_invalid: '提交未通过，请重试', permission_denied: '提交未通过，请重试', missing_fields: '信息不完整', already_handled: '该举报已被其他管理处理', not_found: '举报不存在' };
+const FAIL_MSG = { login_required: '请先登录', csrf_invalid: '请先登录', permission_denied: '响应异常，请重试', missing_fields: '信息不完整', already_handled: '该举报已被其他管理处理', not_found: '举报不存在' };
 function fail(ctx, error, status = 400, extra = {}) {
   return ctx.json({ ok: false, error, message: FAIL_MSG[error] || '操作未完成', ...extra }, status);
 }
 
-async function gate(ctx, body) {
-  if (!ctx.user) { await loadSession(ctx); if (!ctx.user) return fail(ctx, 'login_required', 401); }
-  const ok = await checkCsrf(ctx, body?._csrf || ctx.req.headers.get('x-csrf-token'));
-  return ok ? null : fail(ctx, 'csrf_invalid', 403);
+async function gate(ctx) {
+  if (!ctx.user) await loadSession(ctx);
+  if (!ctx.user) return fail(ctx, 'login_required', 401);
+  return null;
 }
 
 function banLeft(row) {
@@ -49,7 +49,7 @@ function humanLeft(sec) {
 export async function createReport(ctx) {
   const b = await readBody(ctx);
   if (!ctx.user) return fail(ctx, 'login_required', 401);
-  const gg = await gate(ctx, b); if (gg) return gg;
+  const gg = await gate(ctx); if (gg) return gg;
   const kind = b.kind === 'mod' ? 'mod' : 'post';
   const id = Number(b.target_id || 0);
   const reason = String(b.reason || '').trim().slice(0, 500);
@@ -101,7 +101,7 @@ export async function handleReport(ctx) {
   const b = await readBody(ctx);
   const g = await requireAdmin(ctx);
   if (g) { console.error('[prism:report:in] blocked requireAdmin', ctx.url.pathname, !!ctx.user); return g; }
-  const gg = await gate(ctx, b); if (gg) { console.error('[prism:report:in] blocked csrf', ctx.req.headers.get('x-csrf-token') ? 'header' : 'none', !!b._csrf); return gg; }
+  const gg = await gate(ctx); if (gg) { console.error('[prism:report:in] blocked gate', ctx.url.pathname, 'user', ctx.user?.id); return gg; }
   const id = Number(ctx.params.id || b.id || 0);
   const action = ACTIONS.some(a => a[0] === b.action) ? b.action : '';
   if (!id || !action) { console.error('[prism:report:in] missing_fields', id, action); return fail(ctx, 'missing_fields'); }
@@ -234,7 +234,7 @@ export async function notifyPush(ctx) {
   const g = await requireAdmin(ctx);
   if (g) return g;
   const b = await readBody(ctx);
-  const gg = await gate(ctx, b); if (gg) return gg;
+  const gg = await gate(ctx); if (gg) return gg;
   if (!isOwner(ctx)) return fail(ctx, 'owner_only', 403);
   const title = String(b.title || '站点通知').trim().slice(0, 120);
   const text = String(b.body || '').trim().slice(0, 4000);

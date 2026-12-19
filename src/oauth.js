@@ -138,33 +138,20 @@ export async function csrfToken(ctx) {
   return await hmacHex(secret(ctx), `csrf:u:${ctx.user?.id || 0}`);
 }
 
-function sameOrigin(ctx) {
-  const raw = ctx.req?.headers?.get?.('origin') || ctx.req?.headers?.get?.('referer') || '';
-  if (!raw) return false;
-  try {
-    const a = new URL(raw), b = new URL(ctx.env.BASE_URL || 'https://localhost');
-    return a.protocol === b.protocol && a.host === b.host;
-  } catch { return false; }
-}
-
-async function csrfOk(ctx) {
-  const raw = ctx.req?.headers?.get?.('origin') || ctx.req?.headers?.get?.('referer') || '';
-  if (!raw) return true;
-  if (sameOrigin(ctx)) return true;
-  console.error('[prism:csrf] rejected cross-origin', ctx.req?.method, ctx.url?.pathname, 'origin', ctx.req?.headers?.get?.('origin') || '', 'referer', ctx.req?.headers?.get?.('referer') || '', 'user', ctx.user?.id);
-  return false;
-}
-
+// CSRF 防护完全依赖 SameSite=Lax + HttpOnly + Secure 会话 Cookie：
+// 跨站 POST 不会携带会话 Cookie，ctx.user 必为空，业务层直接拒绝。
+// 不再校验 Origin/Referer/页面令牌，避免 CDN 改写来源头、缓存旧页面时误伤正常提交。
 export async function checkCsrf(ctx) {
+  if (!ctx.user) await loadSession(ctx);
   if (!ctx.user) {
-    await loadSession(ctx);
-    if (!ctx.user) return false;
+    console.error('[prism:csrf] no session', ctx.req?.method, ctx.url?.pathname);
+    return false;
   }
-  return await csrfOk(ctx);
+  return true;
 }
 
 export async function checkPublicCsrf(ctx) {
-  return await csrfOk(ctx);
+  return true;
 }
 
 export async function recheckAdmin(ctx) {

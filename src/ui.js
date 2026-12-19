@@ -249,7 +249,7 @@ const JS = `
 var d=document,r=document.documentElement,view=d.getElementById('view'),crumb=d.querySelector('.crumb');
 function csrf(){return (d.querySelector('meta[name=csrf]')||{}).content||'';}
 var toastTimer=0;
-var ERRMAP={login_required:'请先登录',csrf_invalid:'提交未通过，请重试',permission_denied:'提交未通过，请重试',already_handled:'该举报已被其他管理处理',already_reported:'您已举报过该内容',title_locked:'头衔未解锁',cooldown:'发送过于频繁',target_not_found:'目标不存在',not_found:'内容不存在',missing_fields:'信息不完整',forbidden:'提交未通过，请重试'};
+var ERRMAP={bad_response:'响应异常，正在重试',login_required:'请先登录',csrf_invalid:'请先登录',permission_denied:'响应异常，请重试',already_handled:'该举报已被其他管理处理',already_reported:'您已举报过该内容',title_locked:'头衔未解锁',cooldown:'发送过于频繁',target_not_found:'目标不存在',not_found:'内容不存在',missing_fields:'信息不完整',forbidden:'响应异常，请重试'};
 function errmsg(j){return (j&&j.message)||ERRMAP[j&&j.error]||(j&&j.error)||'操作未完成';}
 function toast(m){var e=d.querySelector('.toast');if(!e)return;clearTimeout(toastTimer);
 e.textContent=String(m||'');var bar=d.createElement('i');bar.className='tbar';e.appendChild(bar);
@@ -392,7 +392,7 @@ var isHandle=String(form.action||'').indexOf('/api/reports/')>=0&&String(form.ac
 var isReport=String(form.action||'').indexOf('/api/reports')>=0;
 var handleBack=String(location.pathname).indexOf('/admin')===0?'/admin/reports':(String(location.pathname).indexOf('/manage')===0?'/manage/reports':(location.pathname+location.search));
 function ignoreHandle(){done();nav(handleBack);}
-fetch(form.action,{method:'POST',redirect:'manual',headers:{'content-type':'application/json','accept':'application/json','x-prism-api':'1','x-csrf-token':csrf()},body:JSON.stringify(o)})
+fetch(form.action,{method:'POST',redirect:'manual',credentials:'same-origin',headers:{'content-type':'application/json','accept':'application/json','x-prism-api':'1','x-csrf-token':csrf()},body:JSON.stringify(o)})
 .then(function(x){
 if(x.type==='opaqueredirect'||x.status===0||(x.status>=300&&x.status<400)||(x.redirected&&String(x.url||'').indexOf('/login')>=0)){toast('会话已过期，请重新登录');setTimeout(function(){location.href='/login?next='+encodeURIComponent(location.pathname);},900);done();return null;}
 return x.text().then(function(t){try{return JSON.parse(t);}catch(e){return {ok:false,error:x.status===401?'login_required':(x.status>=500?'server_error':'permission_denied'),silent:true};}});})
@@ -402,6 +402,9 @@ if(!j.ok){
 if(j.silent){ignoreHandle();return;}
 if(j.error==='server_error'&&j.detail){toast('服务器内部错误：'+j.detail);done();return;}
 if(j.error==='login_required'){toast('请先登录');done();setTimeout(function(){location.href='/login?next='+encodeURIComponent(location.pathname);},800);return;}
+if(!form.hasAttribute('data-native-retry')&&(j.error==='bad_response'||j.error==='permission_denied'||j.error==='forbidden'||j.error==='csrf_invalid'||j.error==='server_error')){
+done();toast('响应异常，正在重试');form.setAttribute('data-native-retry','1');
+setTimeout(function(){try{HTMLFormElement.prototype.submit.call(form);}catch(e){toast(errmsg(j));}},420);return;}
 toast(errmsg(j));done();if(!form.hasAttribute('data-json-stay'))nav(handleBack);return;}
 if(isHandle){toast('已处理：'+(j.label||'驳回'));}
 else if(String(form.action||'').indexOf('/api/reports')>=0){toast('举报已提交');}
@@ -511,7 +514,7 @@ try{o.v.setSize(w,h);}catch(e){}
 loadSkinLib(0);addEventListener('load',function(){if(skinReady)observeSkins();});
 
 function spinOn(btn){if(!btn)return function(){};var old=btn.innerHTML;btn.disabled=true;btn.innerHTML='<i class="btnspin"></i>';return function(text){btn.disabled=false;btn.innerHTML=text===undefined?old:String(text);};}
-function apiPost(url,data){return fetch(url,{method:'POST',headers:{'content-type':'application/json','accept':'application/json','x-prism-api':'1','x-csrf-token':csrf()},body:JSON.stringify(data||{})}).then(function(x){return x.text().then(function(t){try{return JSON.parse(t);}catch(e){return {ok:false};}});});}
+function apiPost(url,data){return fetch(url,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','accept':'application/json','x-prism-api':'1','x-csrf-token':csrf()},body:JSON.stringify(data||{})}).then(function(x){return x.text().then(function(t){try{return JSON.parse(t);}catch(e){return {ok:false};}});});}
 var mailBtn=d.querySelector('[data-mail-toggle]'),mailPop=d.getElementById('mailpop');
 function ago(t){var s=Math.max(0,Math.floor(Date.now()/1000)-Number(t||0));if(s<60)return s+' 秒前';if(s<3600)return Math.floor(s/60)+' 分钟前';if(s<86400)return Math.floor(s/3600)+' 小时前';if(s<2592000)return Math.floor(s/86400)+' 天前';return Math.floor(s/2592000)+' 个月前';}
 function closeMail(){if(mailPop)mailPop.hidden=true;}
@@ -722,7 +725,7 @@ export async function layout(ctx, o = {}) {
     if (ctx.user) { ctx.headers.set('x-prism-csrf', await csrfToken(ctx)); }
     return `<div class="view-in">${body}</div>`;
   }
-  return `<!doctype html><html lang="zh-CN" data-theme="dark" data-drawer="open"${palAttr} data-whitelist="${esc(wl)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf" content="${csrf}"><meta name="prism-ver" content="31"><link rel="icon" href="${LOGO}"><title>${esc(o.title || s.site_name || 'xfan mc')}</title><style>${CSS}</style><script>${HEAD_INIT}</script></head><body>
+  return `<!doctype html><html lang="zh-CN" data-theme="dark" data-drawer="open"${palAttr} data-whitelist="${esc(wl)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf" content="${csrf}"><meta name="prism-ver" content="32"><link rel="icon" href="${LOGO}"><title>${esc(o.title || s.site_name || 'xfan mc')}</title><style>${CSS}</style><script>${HEAD_INIT}</script></head><body>
 <canvas id="prism-bg"></canvas><div class="drawer-scrim"></div>
 <aside class="sidebar"><a class="logo" href="/"><img class="logoimg" src="${LOGO}" alt=""><span>${esc(s.site_name || 'xfan mc')}</span></a><div class="group">导航</div>${navHtml}${staffNav}<div class="drawer-status">正在切换页面…</div><button class="foot" type="button" data-egg-btn>by xfan</button></aside>
 <div class="main"><header class="topbar"><div class="lead"><button class="btn btn-sm btn-ghost navicon" data-drawer-toggle title="展开/收起侧栏"><i></i></button></div><div class="crumb">${esc(crumb)}</div><div class="actions">${mail}<button class="btn btn-sm btn-ghost themeicon" data-theme-toggle title="切换亮暗色"><i></i></button>${account}</div></header>

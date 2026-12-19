@@ -128,7 +128,9 @@ export default {
       }
       ctx.database.configure(await ctx.database.controlMode());
       ctx.settings = await siteSettings(ctx);
+      if (req.method === 'POST') console.error('[prism:submit]', ctx.url.pathname, 'user', ctx.user?.id, ctx.user?.role, 'origin', req.headers.get('origin') || '', 'cookie', !!req.headers.get('cookie'), 'ct', req.headers.get('content-type') || '', 'native', !!ctx.native);
       let res = await r.handle(ctx);
+      if (req.method === 'POST') console.error('[prism:submit:res]', ctx.url.pathname, res?.status, res?.headers?.get?.('content-type') || '');
       if (res === null) res = ctx.url.pathname.startsWith('/api/')
         ? ctx.json({ ok: false, error: 'not_found' }, 404)
         : await pages.notFound(ctx);
@@ -161,7 +163,7 @@ function apiNormalize(ctx, res) {
   if (ctx.native) return res;
   if (typeof res === 'string' || !res || typeof res.headers?.get !== 'function') {
     console.error('[prism:api:normalize] non-response', ctx.req.method, ctx.url.pathname, ctx.user?.id, typeof res);
-    return ctx.json({ ok: false, error: 'permission_denied', message: '提交未通过，请重试' }, 403);
+    return ctx.json({ ok: false, error: 'bad_response', message: '响应异常，请重试', diag: submitDiag(ctx, typeof res) }, 403);
   }
   const loc = res.headers.get('location') || '';
   if (loc.includes('/login')) return ctx.json({ ok: false, error: 'login_required', message: '请先登录' }, 401);
@@ -169,9 +171,13 @@ function apiNormalize(ctx, res) {
   const ct = res.headers.get('content-type') || '';
   if (!ct.includes('json')) {
     console.error('[prism:api:normalize] non-json', ctx.req.method, ctx.url.pathname, res.status, ct, ctx.user?.id);
-    return ctx.json({ ok: false, error: 'permission_denied', message: '提交未通过，请重试' }, res.status >= 500 ? 500 : 403);
+    return ctx.json({ ok: false, error: 'bad_response', message: '响应异常，请重试', diag: submitDiag(ctx, ct) }, res.status >= 500 ? 500 : 403);
   }
   return res;
+}
+
+function submitDiag(ctx, ct) {
+  return { path: ctx.url.pathname, method: ctx.req.method, user: ctx.user?.id || 0, cookie: !!ctx.req.headers.get('cookie'), origin: ctx.req.headers.get('origin') || '', ct: String(ct || '') };
 }
 
 function apiScope(ctx) {
@@ -191,14 +197,16 @@ async function nativeFinish(ctx, res) {
     const pn = ctx.url.pathname;
     back = pn.startsWith('/admin/') ? '/admin/reports' : pn.startsWith('/manage/') ? '/manage/reports' : '/';
   }
-  let msg = '';
+  let msg = '', notLogged = false;
   try {
     if (res && typeof res.clone === 'function' && (res.headers.get('content-type') || '').includes('json')) {
       const j = JSON.parse(await res.clone().text().catch(() => '{}'));
       msg = j.ok ? '' : (j.message || j.error || '操作未完成');
+      notLogged = j.error === 'login_required';
       if (j.ok && j.url && String(j.url).startsWith('/') && !String(j.url).startsWith('//')) back = String(j.url);
     }
   } catch {}
+  if (notLogged) back = '/login?next=' + encodeURIComponent(back);
   console.error('[prism:native] finish', ctx.url.pathname, res?.status, msg || 'ok', '->', back);
-  return ctx.redirect(back + (msg ? (back.includes('?') ? '&' : '?') + 'msg=' + encodeURIComponent(msg) : ''));
+  return ctx.redirect(notLogged ? back : back + (msg ? (back.includes('?') ? '&' : '?') + 'msg=' + encodeURIComponent(msg) : ''));
 }

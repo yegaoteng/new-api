@@ -279,3 +279,17 @@ Auth Login 与 LittleSkin 都是标准 OAuth2 授权码模式：`/auth/login/:pr
 - **不让 CDN 缓存用户态 HTML**：`finalize()` 对 `text/html` 响应强制 `Cache-Control: private, no-store, no-cache, must-revalidate`、`CDN-Cache-Control: no-store`、`Cloudflare-CDN-Cache-Control: no-store`、`Vary: Cookie`，避免头像/邮件/头衔/通知数被缓存串号。`/assets/skinview3d.js` 的长缓存不受影响。
 - 表单 POST 化 + 原生提交降级通道、旧缓存 GET 兜底保持不变（那两项是独立的正确修复）。
 - 版本标识升到 31。
+
+## 终局：所有提交一律以会话 Cookie 为准
+
+「提交未通过，请重试」来自 `csrf_invalid` / `permission_denied` 的中文映射。即便移除了临时令牌，CDN 改写 `Origin`、剥离 `Referer`、缓存旧 `_csrf` 头，仍会让纯来源校验误伤正常提交。本轮把所有方案合并落地：
+
+- **CSRF 完全交给 `SameSite=Lax` + `HttpOnly` + `Secure` 会话 Cookie**：跨站 POST 不携带会话 Cookie，`ctx.user` 必为空，业务层直接拒绝；同源提交无需任何令牌/来源头。删除 `sameOrigin`/`csrfOk` 判定与所有 `csrf_invalid` 返回点。
+- **5 个模块的 `gate()` 统一为「有会话即通过」**，并在 `ctx.user` 为空时再次 `loadSession(ctx)` 兜底；`checkPublicCsrf` 恒为 true（登录/注册/验证码由密码、验证码与 60s 冷却防护）。页面残留 `_csrf`/`meta csrf` 仅兼容字段，不参与任何判定。
+- **前端显式 `credentials:'same-origin'`**，避免 CDN/浏览器策略导致凭证未带。
+- **失败自动降级原生提交**：fetch 通道若返回 `bad_response`/`permission_denied`/`server_error` 等，前端用 `HTMLFormElement.prototype.submit.call(form)` 绕过监听重发一次，走已存在的原生降级通道（`ctx.native` + `nativeFinish` 302 回来源页），功能照样完成，只提示「响应异常，正在重试」。
+- **`nativeFinish` 对 `login_required` 直接跳 `/login?next=...`**，不会把失败信息塞回页面循环。
+- **结构化诊断**：`apiNormalize` 非 JSON/非 Response 分支返回 `bad_response` + `diag(path,method,user,cookie,origin,ct)`；入口与结果各打 `[prism:submit]` / `[prism:submit:res]` 日志，Workers 日志可一次看清会话、来源头、响应类型。
+- 删掉「提交未通过，请重试」「页面过期/正在刷新」全部文案；失败只显示具体原因或自动重试。
+- 保留：表单 POST 化、旧缓存 GET 兜底、`text/html` 的 `no-store` + `Vary: Cookie`、静态资源长缓存。
+- 版本标识升到 32。
